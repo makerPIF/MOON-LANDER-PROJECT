@@ -1,0 +1,1652 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E-LEDA 착륙선 코드 생성기</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE  : 공학 데이터시트 — 정확하고 차분하게, 학생이 따라 할 수 있게
+   IDEA   : 착륙선 비행 준비 문서(Flight readiness sheet) — 값을 넣으면 판정과 펌웨어가 나온다
+   PICTURE: 투하→낙하산→지지대 전개→접지 고도-시간 타임라인 + 다리 각도 측면도
+   COLOUR/TYPE: 코발트 띠, 흰 바탕, MLI 금박 한 점 · Space Grotesk 숫자 + IBM Plex Sans KR 본문
+   LAYOUT : 상단 요약(판정 4개 + 타임라인) → 단계 탭 8개 → 각 탭은 입력 왼쪽, 결과 오른쪽 */
+:root{color-scheme:light dark;
+ --bg:light-dark(#ffffff,#0a0d18);--bg2:light-dark(#eef2ff,#121831);--bg3:light-dark(#f6f7fb,#0f1428);
+ --ink:light-dark(#111318,#e8ebf5);--ink2:light-dark(#4a5163,#a3abc4);--line:light-dark(#d5dbec,#262f52);
+ --cob:#1240e0;--cob2:light-dark(#1240e0,#6f8cff);--gold:#c99a2e;
+ --ok:light-dark(#127a43,#4fd08a);--warn:light-dark(#9a6200,#f0b54a);--bad:light-dark(#c0262d,#ff6b70);
+ --okb:light-dark(#e6f5ec,#10301f);--warnb:light-dark(#fff3dc,#33270c);--badb:light-dark(#fde8e8,#3a1418);
+ --code:light-dark(#0f1428,#060812);--codei:#d8def5}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'IBM Plex Sans KR',system-ui,sans-serif;overflow-x:clip}
+.num,h1,h2,.kv b{font-family:'Space Grotesk','IBM Plex Sans KR',sans-serif}
+header.strip{background:var(--cob);color:#fff;padding:18px max(5vw,16px) 20px}
+header.strip h1{margin:0;font-size:clamp(26px,4vw,40px);line-height:1.08;text-wrap:balance;font-weight:700}
+header.strip p{margin:6px 0 0;opacity:.88;font-size:15px;max-width:70ch}
+.band{padding:clamp(18px,3vw,36px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.kpi{border:1px solid var(--line);border-radius:8px;padding:12px 14px;background:var(--bg)}
+.kpi .l{font-size:13px;color:var(--ink2)}
+.kpi .v{font-size:clamp(24px,3vw,32px);font-weight:700;line-height:1.1;white-space:nowrap}
+.kpi .s{font-size:13px;color:var(--ink2)}
+.kpi.ok{border-color:var(--ok)}.kpi.ok .v{color:var(--ok)}
+.kpi.warn{border-color:var(--warn)}.kpi.warn .v{color:var(--warn)}
+.kpi.bad{border-color:var(--bad)}.kpi.bad .v{color:var(--bad)}
+.fig{position:relative;min-height:300px;border:1px solid var(--line);border-radius:8px;background:var(--bg3)}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.figcap{font-size:13px;color:var(--ink2);margin-top:6px}
+nav.tabs{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--line);display:flex;gap:2px;overflow-x:auto;padding:0 max(5vw,16px)}
+nav.tabs a{flex:none;padding:13px 14px;color:var(--ink2);text-decoration:none;font-size:15px;border-bottom:3px solid transparent;white-space:nowrap}
+nav.tabs a.on{color:var(--cob2);border-bottom-color:var(--cob2);font-weight:600}
+.pane{display:none}.pane.on{display:block}
+.grid2{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:22px;align-items:start}
+h2{font-size:24px;margin:0 0 4px;line-height:1.2}
+h3{font-size:17px;margin:18px 0 8px}
+.lead{color:var(--ink2);margin:0 0 16px;max-width:75ch}
+.card{border:1px solid var(--line);border-radius:8px;padding:14px;background:var(--bg)}
+.card+.card{margin-top:12px}
+.f{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:4px 10px;align-items:center;padding:7px 0;border-bottom:1px dashed var(--line)}
+.f:last-child{border-bottom:0}
+.f label{font-size:15px}
+.f .h{grid-column:1/-1;font-size:13px;color:var(--ink2)}
+input,select,textarea{font:16px 'IBM Plex Sans KR',sans-serif;color:var(--ink);background:var(--bg3);border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 8px;width:100%}
+input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--cob2);justify-self:end}
+input:focus,select:focus,textarea:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--cob2);outline-offset:1px}
+.unit{display:flex;align-items:center;gap:6px}.unit span{font-size:13px;color:var(--ink2);white-space:nowrap}
+button{font:600 15px 'IBM Plex Sans KR',sans-serif;min-height:44px;padding:8px 16px;border-radius:6px;border:1px solid var(--cob2);background:var(--bg);color:var(--cob2);cursor:pointer}
+button.pri{background:var(--cob);color:#fff;border-color:var(--cob)}
+button.sm{min-height:36px;padding:4px 10px;font-size:14px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.kv div{background:var(--bg2);border-radius:6px;padding:10px 12px}
+.kv span{display:block;font-size:13px;color:var(--ink2)}
+.kv b{font-size:20px;white-space:nowrap}
+.big{font-size:clamp(40px,6vw,60px);font-weight:700;line-height:1;color:var(--cob2)}
+.msg{border-radius:6px;padding:10px 12px;margin:8px 0;font-size:15px;border-left:4px solid}
+.msg.ok{background:var(--okb);border-color:var(--ok)}.msg.warn{background:var(--warnb);border-color:var(--warn)}.msg.bad{background:var(--badb);border-color:var(--bad)}
+.msg.info{background:var(--bg2);border-color:var(--cob2)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--ink2);font-weight:600}
+td.n,th.n{text-align:right;white-space:nowrap}
+td input{min-height:36px;padding:4px 6px}
+.bars .br{display:grid;grid-template-columns:9em minmax(0,1fr) 6.5em;gap:8px;align-items:center;font-size:14px;margin:6px 0}
+.bars .tr{height:14px;background:var(--bg2);border-radius:3px;overflow:hidden}
+.bars .fl{height:100%;border-radius:3px}
+.bars .vv{text-align:right;white-space:nowrap;font-family:'JetBrains Mono',monospace;font-size:13px}
+.codebar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:var(--code);color:var(--codei);padding:10px 12px;border-radius:8px 8px 0 0}
+.codebar .fn{font-family:'JetBrains Mono',monospace;font-size:14px}
+pre.code{margin:0;background:var(--code);color:var(--codei);font:13px/1.6 'JetBrains Mono',monospace;padding:14px;border-radius:0 0 8px 8px;max-height:70vh;overflow:auto;white-space:pre}
+.copyok{color:#7ee2a8;font-size:14px}
+ol.chk{padding-left:1.3em}ol.chk li{margin:6px 0}
+code{font-family:'JetBrains Mono',monospace;font-size:.9em;background:var(--bg2);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.wire svg{width:100%;height:auto;display:block}
+.small{font-size:13px;color:var(--ink2)}
+.scroll{overflow-x:auto}
+@media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){table{font-size:13px}.f{grid-template-columns:minmax(0,1fr) 128px}.bars .br{grid-template-columns:6.5em minmax(0,1fr) 5.5em}}
+@media(prefers-reduced-motion:no-preference){.bars .fl{transition:width .4s}}
+
+#splash{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 115%,#1b2c5c 0%,#070a12 62%);color:#fff;cursor:pointer;transition:opacity .6s}
+#splash.out{opacity:0;pointer-events:none}
+#splash .sp{text-align:center;padding:20px}
+#splash svg{width:min(230px,48vw);height:auto;overflow:visible}
+#splash .t{font:800 clamp(30px,7vw,64px)/1.05 system-ui,"Malgun Gothic",sans-serif;letter-spacing:.05em;margin:16px 0 8px;white-space:nowrap}
+#splash .t span{display:inline-block;opacity:0;transform:translateY(14px);animation:spIn .45s forwards}
+#splash .s1{margin:0;color:#a9b8d8;font:500 clamp(13px,2.4vw,16px) system-ui,"Malgun Gothic",sans-serif;opacity:0;animation:spFade .6s 1.6s forwards}
+#splash .sk{position:absolute;bottom:18px;left:0;right:0;text-align:center;font:13px system-ui,"Malgun Gothic",sans-serif;color:#6f7f9f}
+#splash .ld{animation:spDrop 1.5s cubic-bezier(.2,.7,.3,1) forwards}
+#splash .ch{animation:spChute 1.9s forwards}
+#splash .lu{animation:spOut .25s 1.25s forwards}
+#splash .lg{opacity:0;animation:spFade .3s 1.35s forwards}
+#splash .dust{opacity:0;animation:spDust .9s 1.45s forwards}
+@keyframes spDrop{from{transform:translateY(-110px)}to{transform:none}}
+@keyframes spChute{0%,72%{opacity:1;transform:none}100%{opacity:0;transform:translate(26px,-34px)}}
+@keyframes spIn{to{opacity:1;transform:none}}
+@keyframes spFade{to{opacity:1}}
+@keyframes spOut{to{opacity:0}}
+@keyframes spDust{0%{opacity:.7;transform:scaleX(.4)}100%{opacity:0;transform:scaleX(1.6)}}
+@media(prefers-reduced-motion:reduce){#splash *{animation:none!important;opacity:1!important;transform:none!important}#splash .ch,#splash .lu,#splash .dust{display:none}}
+</style>
+</head>
+<body>
+<div id="splash" role="dialog" aria-label="SRC LANDER PROJECT 시작 화면">
+ <div class="sp">
+  <svg viewBox="0 0 200 200" aria-hidden="true">
+   <g class="dust" style="transform-origin:100px 186px"><ellipse cx="100" cy="186" rx="60" ry="5" fill="#c9b79a"/></g>
+   <line x1="10" y1="188" x2="190" y2="188" stroke="#55627d" stroke-width="2"/>
+   <g class="ld">
+    <g class="ch"><path d="M52 70 Q100 8 148 70 Z" fill="#e8233f"/><path d="M52 70 Q100 40 148 70" fill="#b81730"/>
+     <path d="M54 70 L84 128 M100 66 L100 124 M146 70 L116 128" stroke="#e7ecf5" stroke-width="1.4" fill="none"/></g>
+    <g class="lu" stroke="#9fb0d0" stroke-width="5" stroke-linecap="round"><line x1="72" y1="140" x2="62" y2="112"/><line x1="128" y1="140" x2="138" y2="112"/></g>
+    <g class="lg" stroke="#9fb0d0" stroke-width="5" stroke-linecap="round"><line x1="72" y1="148" x2="48" y2="182"/><line x1="128" y1="148" x2="152" y2="182"/>
+     <line x1="40" y1="184" x2="56" y2="184"/><line x1="144" y1="184" x2="160" y2="184"/></g>
+    <path d="M80 124 H120 L132 136 V152 L120 164 H80 L68 152 V136 Z" fill="#c99a2e" stroke="#f1cf7a" stroke-width="2"/>
+    <rect x="86" y="134" width="12" height="9" fill="#e4b955" opacity=".7"/><rect x="102" y="146" width="14" height="8" fill="#a77d22"/>
+   </g>
+  </svg>
+  <div class="t"><span style="animation-delay:0.450s">S</span><span style="animation-delay:0.495s">R</span><span style="animation-delay:0.540s">C</span><span style="animation-delay:0.585s">&nbsp;</span><span style="animation-delay:0.630s">L</span><span style="animation-delay:0.675s">A</span><span style="animation-delay:0.720s">N</span><span style="animation-delay:0.765s">D</span><span style="animation-delay:0.810s">E</span><span style="animation-delay:0.855s">R</span><span style="animation-delay:0.900s">&nbsp;</span><span style="animation-delay:0.945s">P</span><span style="animation-delay:0.990s">R</span><span style="animation-delay:1.035s">O</span><span style="animation-delay:1.080s">J</span><span style="animation-delay:1.125s">E</span><span style="animation-delay:1.170s">C</span><span style="animation-delay:1.215s">T</span></div>
+  <p class="s1">PUMPKIN IDEA FACTORY MAKERSPACE · E-LEDA 행성착륙로봇</p>
+ </div>
+ <div class="sk">화면을 누르면 바로 시작합니다</div>
+</div>
+<script>{const s=document.getElementById('splash');const end=()=>{if(!s||s.classList.contains('out'))return;s.classList.add('out');setTimeout(()=>s.remove(),700)};s.addEventListener('click',end);document.addEventListener('keydown',end,{once:true});setTimeout(end,matchMedia('(prefers-reduced-motion: reduce)').matches?1300:3300)}</script>
+
+<header class="strip">
+  <h1>E-LEDA 착륙선 통합 코드 생성기</h1>
+  <p>Nano + 나노 서보쉴드 · 7.4 V 리튬이온(배럴잭) · MG90S ×4 · HC-SR04 · ESP32-CAM — 값을 바꾸면 낙하산·전원·비행 판정과 두 펌웨어가 함께 다시 만들어집니다.</p>
+</header>
+
+<section class="band" style="padding-bottom:10px">
+ <div class="wrap">
+  <div class="kpis" id="kpis"></div>
+  <div class="fig" id="tlFig"><svg id="tl" role="img" aria-label="투하부터 접지까지 고도-시간 타임라인"></svg></div>
+  <div class="figcap" id="tlCap"></div>
+ </div>
+</section>
+
+<nav class="tabs" id="tabs"></nav>
+
+<main class="band"><div class="wrap">
+
+<section class="pane" id="p-mass">
+ <h2>질량 예산</h2>
+ <p class="lead">저울로 잰 값으로 바꿔 넣으세요. 낙하산 원단 무게는 2단계 결과로 자동 더해집니다. 질량이 바뀌면 낙하산 크기와 착지 속도가 같이 바뀝니다.</p>
+ <div class="grid2">
+  <div class="card"><div class="scroll"><table id="massTbl"></table></div>
+   <div class="row" style="margin-top:10px"><button class="sm" id="addPart">부품 추가</button><button class="sm" id="resetParts">기본값</button></div></div>
+  <div class="card"><div class="small">기체 총질량 (낙하산 포함)</div><div class="big num" id="massBig"></div>
+   <div class="bars" id="massBars" style="margin-top:12px"></div></div>
+ </div>
+</section>
+
+<section class="pane" id="p-chute">
+ <h2>낙하산 설계</h2>
+ <p class="lead">A = 2·m·g / (ρ·Cd·v²) × 안전계수. 펼침 시간·투하 높이는 위 타임라인 시뮬레이션에 쓰입니다.</p>
+ <div class="grid2"><div class="card" id="fChute"></div><div id="oChute"></div></div>
+</section>
+
+<section class="pane" id="p-power">
+ <h2>전원 — 배럴잭 7.4 V 와 서보쉴드</h2>
+ <p class="lead">나노 서보쉴드는 제품마다 서보 헤더(V 줄) 전원 경로가 다릅니다. 서보를 꽂기 전에 멀티미터로 V–G 전압을 꼭 재세요.</p>
+ <div class="grid2"><div class="card" id="fPower"></div><div id="oPower"></div></div>
+</section>
+
+<section class="pane" id="p-wiring">
+ <h2>배선 (점퍼 케이블)</h2>
+ <p class="lead">핀을 바꾸면 그림·결선표·코드가 함께 바뀝니다. D0·D1 은 USB 시리얼과 ESP32-CAM 링크에 씁니다.</p>
+ <div class="grid2"><div class="card" id="fWire"></div><div><div class="card wire" id="wireSvg"></div><div class="card" id="wireTbl"></div></div></div>
+</section>
+
+<section class="pane" id="p-flight">
+ <h2>비행 시퀀스 · 지지대</h2>
+ <p class="lead">투하를 어떻게 알아챌지(트리거), 언제 다리를 펼지, 다리를 얼마나 빠르게 움직일지 정합니다. 위 타임라인에서 "접지 전 잠금 여유" 가 0.2 s 이상이 되게 맞추세요.</p>
+ <div class="grid2"><div class="card" id="fFlight"></div><div><div class="card"><h3 style="margin-top:0">다리 각도 측면도</h3><div class="fig" style="min-height:230px"><svg id="legSvg" role="img" aria-label="지지대 접힘·보정·전개 각도"></svg></div><div id="oFlight"></div></div></div></div>
+</section>
+
+<section class="pane" id="p-nano">
+ <h2>Arduino Nano 펌웨어</h2>
+ <p class="lead">Arduino IDE → 새 스케치 → 전체 붙여넣기 → 보드 <b>Arduino Nano</b> · 프로세서 <b>ATmega328P</b> (업로드 실패 시 <b>Old Bootloader</b>) → 업로드. 추가 라이브러리 없음(Servo 내장).</p>
+ <div id="nanoWarn"></div>
+ <div class="codebar"><span class="fn">eleda_lite_nano/eleda_lite_nano.ino <span id="nanoInfo" class="small" style="color:#a9b3d6"></span></span><span class="row"><span class="copyok" id="nanoOk"></span><button class="pri" data-copy="nano">코드 복사</button></span></div>
+ <pre class="code" id="nanoCode"></pre>
+</section>
+
+<section class="pane" id="p-cam">
+ <h2>ESP32-CAM 하강 영상 펌웨어</h2>
+ <p class="lead">나노가 보내는 $T·$EV 줄을 받아 투하 직전 프리롤부터 microSD 에 기록하고, Wi-Fi 로 실시간 화면을 보여줍니다. 보드 <b>AI Thinker ESP32-CAM</b> · <b>PSRAM Enabled</b> · Partition <b>Huge APP</b>.</p>
+ <div class="grid2"><div class="card" id="fCam"></div><div id="oCam"></div></div>
+ <div style="margin-top:16px" class="codebar"><span class="fn">eleda_lite_cam/eleda_lite_cam.ino <span id="camInfo" class="small" style="color:#a9b3d6"></span></span><span class="row"><span class="copyok" id="camOk"></span><button class="sm" id="gcsCopy" style="color:#d8def5;border-color:#6f8cff;background:transparent">관제소 HTML만 복사</button><button class="pri" data-copy="cam">코드 복사</button></span></div>
+ <pre class="code" id="camCode"></pre>
+</section>
+
+<section class="pane" id="p-check">
+ <h2>업로드 · 조립 · 시험 순서</h2>
+ <div class="grid2">
+  <div class="card" id="checkList"></div>
+  <div><div class="card"><h3 style="margin-top:0">설정 저장 · 불러오기</h3>
+   <p class="small">이 브라우저에는 자동으로 기억됩니다. 다른 기기·학생과 나누려면 아래 설정 문자열을 복사해 주고, 받은 쪽은 붙여넣고 「적용」을 누르세요.</p>
+   <textarea id="cfgTxt" rows="6" spellcheck="false" style="font:13px 'JetBrains Mono',monospace"></textarea>
+   <div class="row" style="margin-top:8px"><button class="sm" id="cfgCopy">설정 복사</button><button class="sm" id="cfgApply">붙여넣은 설정 적용</button><button class="sm" id="cfgReset">기본값으로</button><span class="small" id="cfgMsg"></span></div>
+   <h3>예시 설정</h3><div class="row" id="presets"></div></div>
+  </div>
+ </div>
+</section>
+
+</div></main>
+<footer class="band small" style="border-top:1px solid var(--line)"><div class="wrap">PUMPKIN IDEA FACTORY MAKERSPACE · SRC E-LEDA 행성착륙로봇 프로젝트 · 전류·질량 값은 데이터시트 기반 추정치입니다. 실측으로 확인하세요.</div></footer>
+
+<script type="text/plain" id="tplNano">
+/* ══════════════════════════════════════════════════════════════
+   SRC E-LEDA LITE · Arduino Nano + 나노 서보쉴드 · 자동 생성 코드
+   PUMPKIN IDEA FACTORY MAKERSPACE · 행성착륙로봇 E_LEDA
+   생성 : %%DATE%%  (E-LEDA 착륙선 통합 코드 생성기)
+   ──────────────────────────────────────────────────────────────
+   구성 : %%SERVO%% ×4 (쉴드 서보 헤더 S/V/G) · HC-SR04 · ESP32-CAM 링크(TX 한 줄)
+          7.4 V 2S 리튬이온 → 쉴드 배럴잭
+%%SUMMARY%%
+   USB 시리얼 명령 (115200, 줄 끝 개행)
+     d 전개   s 접기   a ARM   r 리셋(IDLE)   t 자가진단   h 도움말
+     c 보정 모드 → 1~4 다리 선택, + / - 로 1° 조정, p 로 TRIM 출력
+   ※ 업로드할 때는 ESP32-CAM 링크선(D1 → GPIO3)을 뽑는다.
+   라이브러리 : Servo (기본 내장) — 추가 설치 없음
+   ══════════════════════════════════════════════════════════════ */
+#include <Servo.h>
+
+// ── 핀 ───────────────────────────────────────────────
+const uint8_t N_LEG = 4;
+const uint8_t PIN_LEG[N_LEG] = {%%P1%%, %%P2%%, %%P3%%, %%P4%%};   // 쉴드 S 핀 (LEG1~LEG4)
+const uint8_t PIN_TRIG = %%TRIG%%;
+const uint8_t PIN_ECHO = %%ECHO%%;
+const uint8_t PIN_LED  = %%LED%%;
+//@if SWITCH
+const uint8_t PIN_REL  = %%REL%%;          // 분리 스위치 (눌리면 GND, INPUT_PULLUP)
+//@endif
+//@if VBAT
+const uint8_t  PIN_VBAT   = %%VBATPIN%%;   // 배터리 분압 20k/10k (×3)
+const float    VBAT_RATIO = 3.0;
+const uint16_t LOWBAT_MV  = %%LOWBAT%%;    // 2S 리튬이온 저전압 경고
+//@endif
+//@if VSERVO
+const uint8_t  PIN_VSERVO = %%VSPIN%%;     // 서보 레일 분압 10k/10k (×2)
+//@endif
+
+// ── 서보 ─────────────────────────────────────────────
+Servo leg[N_LEG];
+const uint16_t US_MIN = %%USMIN%%, US_MAX = %%USMAX%%;   // 0° ~ 180° 펄스 폭
+const float ANG_STOW   = %%STOW%%;     // 접힘 (다리 위로)
+const float ANG_DEPLOY = %%DEPLOY%%;   // 전개 (정지면 접촉 직전)
+const float ANG_CAL    = %%CAL%%;      // 보정 자세 = 다리 수평(바깥)
+const bool  REVERSE[N_LEG] = {%%REV%%};  // 거울 방향으로 단 서보는 true
+float TRIM[N_LEG] = {%%TRIM%%};          // c 모드에서 찾은 값을 붙여 넣는다
+
+const uint16_t MOVE_MS    = %%MOVE%%;     // 한 다리 이동 시간 (코사인 이징)
+const uint16_t STAGGER_MS = %%STAGGER%%;  // 다리 간 시차 → 동시 기동 돌입전류 분산
+const uint16_t SEAT_MS    = %%SEAT%%;     // 전원 투입 때 서보를 하나씩 연결하는 간격
+const uint8_t  UPDATE_MS  = 20;           // 서보 펄스 주기(20 ms)와 같게
+const bool     BOOT_SELFTEST = %%BOOTST%%;
+
+// ── 비행 시퀀스 ──────────────────────────────────────
+//@if SWITCH
+const uint32_t ARM_HOLD_MS  = %%ARMHOLD%%;  // SW2 를 이 시간 이상 누르고 있으면 ARM (다리 접기)
+const uint32_t PREDEPLOY_MS = %%PREDEP%%;   // 투하(SW2 열림) 후 이 시간이 지나면 전개
+//@else
+const uint32_t AUTO_ARM_MS  = %%AUTOARM%%;  // 부팅 후 이 시간 뒤 자동 ARM (0 = 시리얼 a 로만)
+const uint8_t  HIGH_CONFIRM = %%HIGHCF%%;   // '높음/무반향' 을 이만큼 본 뒤에 전개 감시 시작
+//@endif
+const float    ALT_DEPLOY_CM = %%ALTDEP%%;  // 이 고도 아래를 연속 확인하면 전개
+const uint8_t  ALT_CONFIRM   = %%ALTCF%%;
+const uint32_t FAILSAFE_MS   = %%FAILSAFE%%;  // 투하(하강) 감지 후 이 시간이면 무조건 전개
+const float    TD_CM         = %%TDCM%%;    // 착지 판정 : 초음파가 이보다 가까움
+const uint8_t  TD_CONFIRM    = %%TDCF%%;
+const uint32_t HOLD_MS       = %%HOLD%%;    // 착지 후 자세 유지 → 이후 서보 신호 차단
+const uint32_t LANDED_TIMEOUT = %%LANDTO%%; // 접지 판정이 없어도 이 시간 뒤 SAFE
+
+// ── 초음파 ──────────────────────────────────────────
+const uint16_t SAMPLE_MS    = %%SAMPLE%%;
+const uint32_t ECHO_TIMEOUT = %%ECHOTO%%;   // µs, 최대 %%MAXCM%% cm 왕복
+const float    MAX_CM       = %%MAXCM%%;
+const float    MAX_JUMP_CM  = 80;
+
+// ── 텔레메트리 (ESP32-CAM 이 영상 프레임에 붙여 저장) ──
+const uint16_t TEL_MS = %%TEL%%;
+
+enum State : uint8_t { IDLE, ARMING, ARMED, DESCENT, DEPLOYING, LANDED, SAFE, CAL };
+const char *STN[] = {"IDLE", "ARMING", "ARMED", "DESCENT", "DEPLOYING", "LANDED", "SAFE", "CAL"};
+
+State    state = IDLE;
+uint32_t tState = 0, tRel = 0, tSample = 0, tTel = 0, tUpd = 0, tPress = 0;
+float    dist = -1, vEst = 0;
+bool     echoOk = false;
+uint8_t  tdHits = 0, altHits = 0, highHits = 0, descHits = 0;
+uint16_t vccMin = 9999, vbatMin = 9999;
+bool     pwmOn = false, lowBatSent = false, autoArmDone = false;
+uint8_t  calLeg = 0;
+
+float    curDeg[N_LEG], fromDeg[N_LEG], toDeg[N_LEG];
+uint32_t tMove = 0;
+bool     moving = false;
+uint16_t lastUs[N_LEG];
+
+// ══════════════════════════════════════════════════════
+void ev(const char *name, long a) {
+  Serial.print(F("$EV,")); Serial.print(millis()); Serial.print(','); Serial.print(name);
+  if (a >= 0) { Serial.print(','); Serial.print(a); }
+  Serial.println();
+}
+void ev(const char *name) { ev(name, -1); }
+void setState(State s) {
+  state = s; tState = millis();
+  Serial.print(F("# STATE ")); Serial.println(STN[s]);
+}
+
+uint16_t readVcc() {                       // 내부 1.1 V 기준으로 Nano 5 V 레일 측정 (mV)
+  ADMUX = _BV(REFS0) | _BV(MUX3) | _BV(MUX2) | _BV(MUX1);
+  delayMicroseconds(300);
+  ADCSRA |= _BV(ADSC); while (bit_is_set(ADCSRA, ADSC));
+  uint16_t r = ADC;
+  return r ? (uint16_t)(1125300L / r) : 0;
+}
+uint16_t readDiv(uint8_t pin, float ratio, uint16_t vcc) {
+  analogRead(pin);                         // 채널 전환 후 첫 값 버림
+  uint16_t a = analogRead(pin);
+  return (uint16_t)(a * (float)vcc / 1023.0 * ratio);
+}
+
+// ── 서보 출력 ────────────────────────────────────────
+uint16_t degToUs(uint8_t i, float d) {
+  d = constrain(d + TRIM[i], 0, 180);
+  if (REVERSE[i]) d = 180 - d;
+  return US_MIN + (uint16_t)((US_MAX - US_MIN) * d / 180.0 + 0.5);
+}
+void writeLeg(uint8_t i, float d) {
+  uint16_t us = degToUs(i, d);
+  if (us == lastUs[i]) return;
+  lastUs[i] = us;
+  leg[i].writeMicroseconds(us);
+}
+// 목표 펄스를 먼저 써 넣고 attach → 기본값 90°(1500 µs)로 튀지 않는다.
+// 하나씩 SEAT_MS 간격으로 연결 → 4개 동시 돌입전류를 막는다.
+void attachAll() {
+  for (uint8_t i = 0; i < N_LEG; i++) {
+    lastUs[i] = degToUs(i, curDeg[i]);
+    leg[i].writeMicroseconds(lastUs[i]);
+    leg[i].attach(PIN_LEG[i], US_MIN, US_MAX);
+    delay(SEAT_MS);
+  }
+  pwmOn = true;
+}
+void detachAll() {                          // 착지 후 : 펄스 정지 = 떨림·소음·전류 0
+  for (uint8_t i = 0; i < N_LEG; i++) { leg[i].detach(); lastUs[i] = 0; }
+  pwmOn = false;
+  Serial.println(F("# SERVO detached"));
+}
+void startMove(float target) {
+  if (!pwmOn) attachAll();
+  for (uint8_t i = 0; i < N_LEG; i++) { fromDeg[i] = curDeg[i]; toDeg[i] = target; }
+  tMove = millis(); moving = true;
+}
+// 코사인 이징 : 시작·끝 가속도가 0 → 돌입전류와 관성 충격이 작다
+bool updateMove() {
+  if (!moving) return true;
+  uint32_t el = millis() - tMove;
+  bool done = true;
+  for (uint8_t i = 0; i < N_LEG; i++) {
+    long t = (long)el - (long)STAGGER_MS * i;
+    float k;
+    if (t <= 0) { k = 0; done = false; }
+    else if (t >= (long)MOVE_MS) k = 1;
+    else { k = 0.5 - 0.5 * cos(PI * t / MOVE_MS); done = false; }
+    curDeg[i] = fromDeg[i] + (toDeg[i] - fromDeg[i]) * k;
+    writeLeg(i, curDeg[i]);
+  }
+  if (done) moving = false;
+  return done;
+}
+
+// ── 초음파 1회 측정 + 게이트 + 하강률 ───────────────
+void sampleRange() {
+  digitalWrite(PIN_TRIG, LOW);  delayMicroseconds(3);
+  digitalWrite(PIN_TRIG, HIGH); delayMicroseconds(10);
+  digitalWrite(PIN_TRIG, LOW);
+  unsigned long t = pulseIn(PIN_ECHO, HIGH, ECHO_TIMEOUT);
+  echoOk = false;
+  if (t == 0) return;                       // 무반향 : 너무 멀거나 지면이 기울어 반사가 안 옴
+  float d = t * 0.01715;
+  if (d < 2 || d > MAX_CM) return;
+  if (dist > 0 && fabs(d - dist) > MAX_JUMP_CM) { dist = -1; return; }
+  if (dist > 0) {
+    float v = (dist - d) / 100.0 / (SAMPLE_MS / 1000.0);
+    vEst = 0.6 * vEst + 0.4 * v;
+  }
+  dist = d; echoOk = true;
+}
+
+// ── 자가진단 : 다리를 하나씩 20° 움직이며 Nano 5 V 강하 측정 ──
+void selfTest() {
+  Serial.println(F("# SELFTEST"));
+  if (!pwmOn) attachAll();
+  uint16_t vcc0 = readVcc(), vlow = vcc0;
+//@if VSERVO
+  uint16_t base = readDiv(PIN_VSERVO, 2.0, vcc0), low = base;
+//@endif
+  for (uint8_t i = 0; i < N_LEG; i++) {
+    float a = curDeg[i], b = a + (a < 90 ? 20 : -20);
+    uint32_t t0 = millis();
+    writeLeg(i, b);
+    while (millis() - t0 < 250) {
+      uint16_t v = readVcc(); if (v < vlow) vlow = v;
+//@if VSERVO
+      uint16_t s = readDiv(PIN_VSERVO, 2.0, vcc0); if (s < low) low = s;
+//@endif
+    }
+    writeLeg(i, a); delay(250);
+    Serial.print(F("#  leg")); Serial.print(i + 1); Serial.print(F(" OK  Nano 5V min ")); Serial.println(vlow);
+  }
+  uint16_t sag = vcc0 > vlow ? vcc0 - vlow : 0;
+  Serial.print(F("# NANO 5V ")); Serial.print(vcc0); Serial.print(F(" mV, SAG ")); Serial.println(sag);
+//@if VSERVO
+  uint16_t ssag = base > low ? base - low : 0;
+  Serial.print(F("# SERVO RAIL ")); Serial.print(base); Serial.print(F(" mV, SAG ")); Serial.println(ssag);
+  if (ssag > sag) sag = ssag;
+//@endif
+  if (sag > 400 || vlow < 4500) Serial.println(F("# !! 5V 레일이 약함 - 서보 전원 분리(UBEC)·커패시터·배선 점검"));
+  else Serial.println(F("# 전원 정상"));
+  ev("SELFTEST", sag);
+}
+
+void sendTel() {
+  uint16_t vcc = readVcc();
+  uint16_t vb = 0, vs = 0;
+//@if VBAT
+  vb = readDiv(PIN_VBAT, VBAT_RATIO, vcc);
+  if (vb > 3000 && vb < vbatMin) vbatMin = vb;
+  if (vb > 3000 && vb < LOWBAT_MV && !lowBatSent) { lowBatSent = true; ev("LOWBAT", vb); }
+//@endif
+//@if VSERVO
+  vs = readDiv(PIN_VSERVO, 2.0, vcc);
+//@endif
+  if (vcc < vccMin) vccMin = vcc;
+  // $T,t,state,dist_cm,v_mps,vcc,vbat,vservo,legDeg
+  Serial.print(F("$T,")); Serial.print(millis());
+  Serial.print(','); Serial.print(STN[state]);
+  Serial.print(','); Serial.print(dist, 1);
+  Serial.print(','); Serial.print(vEst, 2);
+  Serial.print(','); Serial.print(vcc);
+  Serial.print(','); Serial.print(vb);
+  Serial.print(','); Serial.print(vs);
+  Serial.print(','); Serial.println((int)curDeg[0]);
+}
+
+void armNow() {
+  startMove(ANG_STOW); ev("ARM"); setState(ARMED);
+  highHits = altHits = descHits = 0;
+}
+void deployNow(const char *why) {
+  if (state != DESCENT) tRel = millis();
+  Serial.print(F("# DEPLOY by ")); Serial.println(why);
+  ev("DEP", (long)(millis() - tRel)); startMove(ANG_DEPLOY); setState(DEPLOYING);
+}
+
+void help() {
+  Serial.println(F("# d 전개  s 접기  a ARM  r 리셋  t 자가진단  c 보정(1~4, +/-, p)"));
+}
+
+void handleCmd(char c) {
+  switch (c) {
+    case 'd': deployNow("CMD"); break;
+    case 's': startMove(ANG_STOW); setState(ARMED); break;
+    case 'a': armNow(); break;
+    case 'r': startMove(ANG_DEPLOY); setState(IDLE); break;
+    case 't': selfTest(); break;
+    case 'h': help(); break;
+    case 'c': setState(CAL);
+              for (uint8_t i = 0; i < N_LEG; i++) curDeg[i] = ANG_CAL;
+              if (!pwmOn) attachAll();
+              for (uint8_t i = 0; i < N_LEG; i++) writeLeg(i, ANG_CAL);
+              Serial.println(F("# CAL: 다리가 수평(바깥)이 되게 혼을 끼우고, 1~4 와 +/- 로 미세조정, p 로 TRIM 출력")); break;
+    case '1': case '2': case '3': case '4': calLeg = c - '1'; Serial.print(F("# leg ")); Serial.println(calLeg + 1); break;
+    case '+': if (state == CAL) { TRIM[calLeg] += 1; writeLeg(calLeg, curDeg[calLeg]); } break;
+    case '-': if (state == CAL) { TRIM[calLeg] -= 1; writeLeg(calLeg, curDeg[calLeg]); } break;
+    case 'p': Serial.print(F("# TRIM = {"));
+              for (uint8_t i = 0; i < N_LEG; i++) { Serial.print(TRIM[i], 0); Serial.print(i < N_LEG - 1 ? ", " : "};"); }
+              Serial.println(); break;
+    default: break;
+  }
+}
+
+// 초음파 샘플마다 1번 : 연속 확인 횟수가 필요한 판정
+void onSample() {
+  bool low = echoOk && dist < ALT_DEPLOY_CM;
+  switch (state) {
+//@if !SWITCH
+    case ARMED:
+      if (moving) break;
+      if (highHits < HIGH_CONFIRM) {                     // 아직 들어 올려지지 않았다
+        if (!echoOk || dist > ALT_DEPLOY_CM + 40) {
+          if (++highHits == HIGH_CONFIRM) { Serial.println(F("# 높이 확인 -> 전개 감시 시작")); ev("HIGH"); }
+        } else highHits = 0;
+      } else {
+        if (echoOk && vEst > 0.5) { if (++descHits >= 3) { tRel = millis(); ev("REL"); setState(DESCENT); break; } }
+        else descHits = 0;
+        if (low) { if (++altHits >= ALT_CONFIRM) deployNow("ALT"); } else altHits = 0;
+      }
+      break;
+//@endif
+    case DESCENT:
+      if (low && millis() - tRel > 300) { if (++altHits >= ALT_CONFIRM) deployNow("ALT"); }
+      else altHits = 0;
+      break;
+    case LANDED:
+      if (echoOk && dist < TD_CM && fabs(vEst) < 0.3) {
+        if (++tdHits >= TD_CONFIRM) { ev("TD", (long)(millis() - tRel)); setState(SAFE); }
+      } else tdHits = 0;
+      break;
+    default: break;
+  }
+}
+
+// ══════════════════════════════════════════════════════
+void setup() {
+  pinMode(PIN_TRIG, OUTPUT); pinMode(PIN_ECHO, INPUT); pinMode(PIN_LED, OUTPUT);
+//@if SWITCH
+  pinMode(PIN_REL, INPUT_PULLUP);
+//@endif
+  digitalWrite(PIN_TRIG, LOW);
+  Serial.begin(115200);
+  delay(300);                                // 배터리·레귤레이터 안정 대기
+
+  // 부팅 자세 = 전개 (지상에 서 있는 상태)
+  for (uint8_t i = 0; i < N_LEG; i++) { curDeg[i] = ANG_DEPLOY; lastUs[i] = 0; }
+  attachAll();
+
+  Serial.println(F("# SRC E-LEDA LITE boot"));
+  ev("BOOT");
+  help();
+  if (BOOT_SELFTEST) selfTest();
+  setState(IDLE);
+}
+
+void loop() {
+  uint32_t now = millis();
+
+  while (Serial.available()) { char c = Serial.read(); if (c > ' ') handleCmd(c); }
+
+  if (now - tUpd >= UPDATE_MS) { tUpd = now; updateMove(); }
+  if (now - tSample >= SAMPLE_MS) { tSample = now; sampleRange(); onSample(); }
+  if (now - tTel >= TEL_MS) { tTel = now; sendTel(); }
+
+//@if SWITCH
+  bool pressed = digitalRead(PIN_REL) == LOW;
+//@endif
+
+  switch (state) {
+    case IDLE:
+      digitalWrite(PIN_LED, (now / 1000) % 2);
+//@if SWITCH
+      if (pressed) { tPress = now; setState(ARMING); }   // 투하 장치 고리에 걸림
+//@else
+      if (AUTO_ARM_MS && !autoArmDone) {
+        if (now - tState + 3000 >= AUTO_ARM_MS) digitalWrite(PIN_LED, (now / 100) % 2);  // 3초 전 빠른 점멸
+        if (now - tState >= AUTO_ARM_MS) { autoArmDone = true; armNow(); }
+      }
+//@endif
+      break;
+    case ARMING:
+//@if SWITCH
+      if (!pressed) setState(IDLE);
+      else if (now - tPress >= ARM_HOLD_MS) armNow();
+//@endif
+      break;
+    case ARMED:
+      digitalWrite(PIN_LED, (now / 150) % 2);
+//@if SWITCH
+      if (!pressed && !moving && now - tState > 500) {   // 스위치 열림 = 투하
+        tRel = now; ev("REL"); setState(DESCENT);
+      }
+//@endif
+      break;
+    case DESCENT: {
+      uint32_t el = now - tRel;
+//@if SWITCH
+      if (el >= PREDEPLOY_MS) { deployNow("TIMER"); break; }
+//@endif
+      if (el >= FAILSAFE_MS) deployNow("FAILSAFE");
+      break;
+    }
+    case DEPLOYING:
+      digitalWrite(PIN_LED, HIGH);
+      if (!moving) { ev("LEGS_LOCKED", (long)(now - tState)); tdHits = 0; setState(LANDED); }
+      break;
+    case LANDED:
+      if (now - tState > LANDED_TIMEOUT) { ev("TD_TIMEOUT"); setState(SAFE); }
+      break;
+    case SAFE:
+      if (pwmOn && now - tState > HOLD_MS) {
+        detachAll();
+        Serial.print(F("# MIN VCC ")); Serial.print(vccMin);
+        Serial.print(F("  MIN VBAT ")); Serial.println(vbatMin);
+        ev("SAFE");
+      }
+      digitalWrite(PIN_LED, (now / 1800) % 2);
+      break;
+    case CAL: default: break;
+  }
+}
+</script>
+
+<script type="text/plain" id="tplCam">
+/* ══════════════════════════════════════════════════════════════
+   SRC E-LEDA LITE DESCENT CAMERA · ESP32-CAM (AI-Thinker) · 자동 생성 코드
+   PUMPKIN IDEA FACTORY MAKERSPACE · 생성 : %%DATE%%
+   하강 영상 기록 + 실시간 스트림 + 텔레메트리 동기 저장
+   ──────────────────────────────────────────────────────────────
+   보드 설정 : AI Thinker ESP32-CAM · PSRAM Enabled · Partition "Huge APP"
+   arduino-esp32 2.0.x / 3.0.x 모두 컴파일되도록 작성 · 추가 라이브러리 없음
+
+   동작
+     · 부팅 후 계속 촬영하며 PSRAM 링버퍼에 최근 PREROLL_MS 만큼 보관 (프리롤)
+     · 나노가 %%TRIGDESC%% 를 보내면 → 프리롤부터 microSD 에 기록 시작
+     · "$EV,..,SAFE" 수신 후 POST_MS 더 찍고 기록 종료 (최대 MAX_REC_MS)
+     · 각 프레임에 그 순간의 고도·하강속도·상태를 함께 기록 (index.csv)
+     · 고도가 LAMP_CM 이하이면 플래시 LED(GPIO4)를 착륙등으로 켠다
+
+   저장 구조  /ELEDA/F0001/video.mjpeg · index.csv · tel.csv
+     영상 변환 : ffmpeg -f mjpeg -framerate %%FPS%% -i video.mjpeg out.mp4
+
+   핀
+     microSD 1-bit 모드 : GPIO14 CLK · GPIO15 CMD · GPIO2 D0
+     나노 링크 RX       : GPIO3 (U0RXD)  ← 나노 D1(TX) 10k/20k 분압 (5 V → 3.3 V)
+     디버그 출력        : GPIO1 (U0TXD)
+     업로드할 때는 나노 링크선을 뽑는다.
+
+   접속 : Wi-Fi "%%SSID%%"  →  http://192.168.4.1
+//@if GCS
+          192.168.4.1        = GNC 관제소 (영상분석 · 타겟 중앙 오차 · 오차범위)
+          192.168.4.1/basic  = 간단 화면
+          관제소는 이 펌웨어 안에 들어 있어 인터넷 없이 카메라 Wi-Fi 만으로 동작한다.
+//@endif
+   ══════════════════════════════════════════════════════════════ */
+#include "esp_camera.h"
+#include <WiFi.h>
+#include "esp_wifi.h"
+#include "esp_http_server.h"
+#include "FS.h"
+#include "SD_MMC.h"
+
+// ── 사용자 설정 ─────────────────────────────────────────
+const char *AP_SSID = "%%SSID%%";
+const char *AP_PASS = "%%PASS%%";
+const int   AP_CH   = %%CH%%;
+
+const framesize_t REC_SIZE = %%FSIZE%%;
+const int   REC_QUAL   = %%QUAL%%;              // JPEG (낮을수록 고화질·큰 파일)
+const int   REC_FPS    = %%FPS%%;               // 목표 촬영 주기
+const uint32_t PREROLL_MS = %%PREROLL%%;        // 기록 시작 이전 몇 ms 를 영상에 포함할지
+const uint32_t POST_MS    = %%POST%%;           // SAFE 이후 추가 기록
+const uint32_t MAX_REC_MS = %%MAXREC%%;         // 안전 상한
+const bool  CAM_VFLIP  = %%VFLIP%%;
+const bool  CAM_HMIRROR= %%HMIRROR%%;
+const int   LAMP_CM    = %%LAMPCM%%;            // 이 고도 이하에서 착륙등 (0 = 사용 안 함)
+const int   LAMP_DUTY  = %%LAMPDUTY%%;          // 0~255 (최대 약 200 mA 소모)
+
+// ── AI-Thinker 핀맵 ─────────────────────────────────────
+#define PWDN_GPIO_NUM 32
+#define RESET_GPIO_NUM -1
+#define XCLK_GPIO_NUM 0
+#define SIOD_GPIO_NUM 26
+#define SIOC_GPIO_NUM 27
+#define Y9_GPIO_NUM 35
+#define Y8_GPIO_NUM 34
+#define Y7_GPIO_NUM 39
+#define Y6_GPIO_NUM 36
+#define Y5_GPIO_NUM 21
+#define Y4_GPIO_NUM 19
+#define Y3_GPIO_NUM 18
+#define Y2_GPIO_NUM 5
+#define VSYNC_GPIO_NUM 25
+#define HREF_GPIO_NUM 23
+#define PCLK_GPIO_NUM 22
+#define LAMP_PIN 4
+#define STATUS_LED 33          // 반전 논리
+
+// ── 링버퍼 ──────────────────────────────────────────────
+#define N_SLOT    %%NSLOT%%
+#define SLOT_MAX  (%%SLOTKB%% * 1024)
+enum { S_EMPTY = 0, S_READY, S_FILL, S_PEND };
+struct Tel { char st[12]; float d; float v; uint16_t vbat; uint16_t vsrv; };
+struct Slot { uint8_t *buf; uint32_t len, t, seq; volatile uint8_t st; Tel tel; };
+Slot slots[N_SLOT];
+volatile int head = -1;
+uint32_t seqNo = 0;
+portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+QueueHandle_t frameQ, telQ;
+
+// ── 공유 상태 ───────────────────────────────────────────
+volatile bool recReq = false, recording = false, sdOK = false;
+volatile uint32_t recStart = 0, stopAt = 0, framesRec = 0, dropped = 0, bytesRec = 0;
+volatile uint32_t capFrames = 0, capIntervalMs = 0;
+Tel tel = {"BOOT", -1, 0, 0, 0};
+volatile uint32_t lastTelMs = 0;
+char flightDir[24] = "";
+int  flightNo = 0;
+
+uint8_t *liveBuf = nullptr; volatile uint32_t liveLen = 0, liveSeq = 0;
+SemaphoreHandle_t liveMtx;
+volatile int streamClients = 0;
+
+httpd_handle_t webSrv = NULL, strmSrv = NULL;
+
+// ── 램프 (2.x / 3.x 호환) ───────────────────────────────
+static void lampInit() {
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  ledcAttach(LAMP_PIN, 5000, 8);
+#else
+  ledcSetup(7, 5000, 8); ledcAttachPin(LAMP_PIN, 7);
+#endif
+}
+static void lampSet(int d) {
+  static int last = -1; d = constrain(d, 0, 255); if (d == last) return; last = d;
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  ledcWrite(LAMP_PIN, d);
+#else
+  ledcWrite(7, d);
+#endif
+}
+
+// ══════════════════════════════════════════════════════════
+// 촬영 태스크 : 항상 촬영해서 링버퍼에 넣고, 기록 중이면 큐로 넘긴다
+// ══════════════════════════════════════════════════════════
+void captureTask(void *) {
+  TickType_t last = xTaskGetTickCount();
+  const TickType_t period = pdMS_TO_TICKS(1000 / REC_FPS);
+  uint32_t prevT = 0;
+  for (;;) {
+    vTaskDelayUntil(&last, period);
+    camera_fb_t *fb = esp_camera_fb_get();
+    if (!fb) continue;
+    uint32_t now = millis();
+    if (prevT) capIntervalMs = now - prevT;
+    prevT = now; capFrames = capFrames + 1;
+
+    if (fb->len <= SLOT_MAX) {
+      int idx = (head + 1) % N_SLOT;
+      bool ok = false;
+      portENTER_CRITICAL(&mux);
+      if (slots[idx].st != S_PEND) { slots[idx].st = S_FILL; ok = true; }
+      portEXIT_CRITICAL(&mux);
+      if (ok) {
+        memcpy(slots[idx].buf, fb->buf, fb->len);
+        slots[idx].len = fb->len; slots[idx].t = now; slots[idx].seq = ++seqNo;
+        slots[idx].tel = tel;
+        bool queued = false;
+        portENTER_CRITICAL(&mux);
+        if (recording) { slots[idx].st = S_PEND; queued = true; } else slots[idx].st = S_READY;
+        portEXIT_CRITICAL(&mux);
+        if (queued && xQueueSend(frameQ, &idx, 0) != pdTRUE) {
+          portENTER_CRITICAL(&mux); slots[idx].st = S_READY; portEXIT_CRITICAL(&mux);
+          dropped = dropped + 1;
+        }
+        head = idx;
+      } else dropped = dropped + 1;
+    }
+    if (streamClients > 0 && fb->len <= SLOT_MAX && xSemaphoreTake(liveMtx, 0) == pdTRUE) {
+      memcpy(liveBuf, fb->buf, fb->len); liveLen = fb->len; liveSeq = liveSeq + 1;
+      xSemaphoreGive(liveMtx);
+    }
+    esp_camera_fb_return(fb);
+  }
+}
+
+// ══════════════════════════════════════════════════════════
+// 기록 태스크 : SD 파일 쓰기는 이 태스크만 한다
+// ══════════════════════════════════════════════════════════
+File fVid, fIdx, fTel;
+uint32_t vidOff = 0, fCount = 0;
+
+void writeFrame(int idx) {
+  Slot &s = slots[idx];
+  size_t w = fVid.write(s.buf, s.len);
+  char line[128];
+  int n = snprintf(line, sizeof(line), "%lu,%lu,%lu,%lu,%s,%.1f,%.2f,%u,%u\n",
+                   (unsigned long)fCount, (unsigned long)(s.t - recStart), (unsigned long)vidOff, (unsigned long)s.len,
+                   s.tel.st, s.tel.d, s.tel.v, s.tel.vbat, s.tel.vsrv);
+  fIdx.write((uint8_t *)line, n);
+  vidOff += w; bytesRec = bytesRec + w; fCount++; framesRec = fCount;
+  portENTER_CRITICAL(&mux); s.st = S_READY; portEXIT_CRITICAL(&mux);
+  if ((fCount % 24) == 0) { fVid.flush(); fIdx.flush(); fTel.flush(); }
+}
+
+bool openFlight() {
+  if (!SD_MMC.exists("/ELEDA")) SD_MMC.mkdir("/ELEDA");
+  for (int i = 1; i < 10000; i++) {
+    snprintf(flightDir, sizeof(flightDir), "/ELEDA/F%04d", i);
+    if (!SD_MMC.exists(flightDir)) { flightNo = i; break; }
+  }
+  SD_MMC.mkdir(flightDir);
+  char p[48];
+  snprintf(p, sizeof(p), "%s/video.mjpeg", flightDir); fVid = SD_MMC.open(p, FILE_WRITE);
+  snprintf(p, sizeof(p), "%s/index.csv", flightDir);   fIdx = SD_MMC.open(p, FILE_WRITE);
+  snprintf(p, sizeof(p), "%s/tel.csv", flightDir);     fTel = SD_MMC.open(p, FILE_WRITE);
+  if (!fVid || !fIdx || !fTel) return false;
+  fIdx.print("frame,t_ms,offset,len,state,dist_cm,v_mps,vbat_mv,vservo_mv\n");
+  fTel.print("esp_ms,line\n");
+  vidOff = 0; fCount = 0;
+  return true;
+}
+
+void writerTask(void *) {
+  char tl[112];
+  for (;;) {
+    if (recReq && !recording && sdOK) {
+      if (openFlight()) {
+        recStart = millis() - PREROLL_MS; stopAt = 0; framesRec = 0; bytesRec = 0; dropped = 0;
+        int list[N_SLOT]; int n = 0;
+        uint32_t cut = millis() - PREROLL_MS;
+        portENTER_CRITICAL(&mux);
+        for (int i = 0; i < N_SLOT; i++)
+          if (slots[i].st == S_READY && (int32_t)(slots[i].t - cut) >= 0) { slots[i].st = S_PEND; list[n++] = i; }
+        recording = true;
+        portEXIT_CRITICAL(&mux);
+        for (int a = 1; a < n; a++) { int k = list[a], b = a - 1; while (b >= 0 && slots[list[b]].seq > slots[k].seq) { list[b + 1] = list[b]; b--; } list[b + 1] = k; }
+        if (n) recStart = slots[list[0]].t;
+        fTel.printf("%lu,$REC,START\n", (unsigned long)recStart);
+        Serial.printf("[rec] start %s  preroll %d frames\n", flightDir, n);
+        for (int i = 0; i < n; i++) writeFrame(list[i]);
+      } else {
+        Serial.println("[rec] SD 파일 열기 실패");
+        recReq = false;
+      }
+    }
+
+    int idx;
+    if (xQueueReceive(frameQ, &idx, pdMS_TO_TICKS(20)) == pdTRUE && recording) writeFrame(idx);
+    while (xQueueReceive(telQ, tl, 0) == pdTRUE) if (recording) fTel.print(tl);
+
+    bool timeUp = recording && (millis() - recStart > MAX_REC_MS);
+    bool post   = recording && stopAt && (int32_t)(millis() - stopAt) >= 0;
+    if (recording && (!recReq || timeUp || post)) {
+      portENTER_CRITICAL(&mux); recording = false; portEXIT_CRITICAL(&mux);
+      while (xQueueReceive(frameQ, &idx, 0) == pdTRUE) writeFrame(idx);
+      fVid.close(); fIdx.close(); fTel.close();
+      recReq = false; stopAt = 0;
+      Serial.printf("[rec] stop  %lu frames, %lu KB, dropped %lu\n",
+                    (unsigned long)framesRec, (unsigned long)(bytesRec / 1024), (unsigned long)dropped);
+    }
+  }
+}
+
+// ══════════════════════════════════════════════════════════
+// 나노 링크 파서
+// ══════════════════════════════════════════════════════════
+void handleLine(char *s) {
+  if (s[0] != '$') return;
+  char q[112];
+  snprintf(q, sizeof(q), "%lu,%s\n", (unsigned long)millis(), s);
+  xQueueSend(telQ, q, 0);
+  lastTelMs = millis();
+
+  if (!strncmp(s, "$T,", 3)) {           // $T,t,state,dist,v,vcc,vbat,vservo,leg
+    char *tok[10]; int n = 0;
+    for (char *p = strtok(s, ","); p && n < 10; p = strtok(nullptr, ",")) tok[n++] = p;
+    if (n >= 8) {
+      Tel t; strncpy(t.st, tok[2], sizeof(t.st) - 1); t.st[sizeof(t.st) - 1] = 0;
+      t.d = atof(tok[3]); t.v = atof(tok[4]); t.vbat = atoi(tok[6]); t.vsrv = atoi(tok[7]);
+      tel = t;
+    }
+  } else if (!strncmp(s, "$EV,", 4)) {
+    bool start = strstr(s, ",REL") || strstr(s, ",DEP");
+//@if ARMREC
+    if (strstr(s, ",ARM")) start = true;   // 초음파 트리거 : ARM 순간부터 기록
+//@endif
+    if (start && !recReq) { recReq = true; Serial.println("[link] 기록 시작"); }
+    if (strstr(s, ",SAFE") && recording) stopAt = millis() + POST_MS;
+  }
+}
+
+// ══════════════════════════════════════════════════════════
+// 웹 서버
+// ══════════════════════════════════════════════════════════
+static void cors(httpd_req_t *r) { httpd_resp_set_hdr(r, "Access-Control-Allow-Origin", "*"); }
+
+#define BOUNDARY "eledaframe"
+static esp_err_t stream_handler(httpd_req_t *req) {
+  httpd_resp_set_type(req, "multipart/x-mixed-replace;boundary=" BOUNDARY);
+  cors(req);
+  uint8_t *buf = (uint8_t *)ps_malloc(SLOT_MAX);
+  if (!buf) return ESP_FAIL;
+  streamClients = streamClients + 1;
+  uint32_t seen = 0; esp_err_t res = ESP_OK; char hdr[96];
+  while (res == ESP_OK) {
+    if (liveSeq == seen) { vTaskDelay(pdMS_TO_TICKS(15)); continue; }
+    uint32_t len = 0;
+    if (xSemaphoreTake(liveMtx, pdMS_TO_TICKS(100)) == pdTRUE) {
+      len = liveLen; memcpy(buf, liveBuf, len); seen = liveSeq; xSemaphoreGive(liveMtx);
+    }
+    if (!len) continue;
+    int h = snprintf(hdr, sizeof(hdr), "\r\n--" BOUNDARY "\r\nContent-Type: image/jpeg\r\nContent-Length: %lu\r\n\r\n", (unsigned long)len);
+    res = httpd_resp_send_chunk(req, hdr, h);
+    if (res == ESP_OK) res = httpd_resp_send_chunk(req, (const char *)buf, len);
+  }
+  streamClients = streamClients - 1;
+  free(buf);
+  return res;
+}
+
+static esp_err_t status_handler(httpd_req_t *req) {
+  char j[420];
+  snprintf(j, sizeof(j),
+    "{\"rec\":%d,\"sd\":%d,\"flight\":\"%s\",\"frames\":%lu,\"kb\":%lu,\"dropped\":%lu,"
+    "\"fps\":%.1f,\"state\":\"%s\",\"dist\":%.1f,\"v\":%.2f,\"vbat\":%u,\"vservo\":%u,"
+    "\"link_age_ms\":%lu,\"sd_free_mb\":%lu,\"heap\":%u,\"psram\":%u}",
+    recording ? 1 : 0, sdOK ? 1 : 0, flightDir, (unsigned long)framesRec, (unsigned long)(bytesRec / 1024),
+    (unsigned long)dropped, capIntervalMs ? 1000.0 / capIntervalMs : 0.0, tel.st, tel.d, tel.v, tel.vbat, tel.vsrv,
+    (unsigned long)(millis() - lastTelMs),
+    sdOK ? (unsigned long)((SD_MMC.totalBytes() - SD_MMC.usedBytes()) / 1048576ULL) : 0UL,
+    (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
+  cors(req); httpd_resp_set_type(req, "application/json");
+  return httpd_resp_send(req, j, HTTPD_RESP_USE_STRLEN);
+}
+
+static esp_err_t rec_handler(httpd_req_t *req) {
+  char q[32] = {0}, v[4] = {0};
+  httpd_req_get_url_query_str(req, q, sizeof(q));
+  httpd_query_key_value(q, "on", v, sizeof(v));
+  recReq = (v[0] == '1');
+  cors(req); httpd_resp_set_type(req, "text/plain");
+  return httpd_resp_send(req, recReq ? "rec on" : "rec off", HTTPD_RESP_USE_STRLEN);
+}
+
+static esp_err_t files_handler(httpd_req_t *req) {
+  cors(req); httpd_resp_set_type(req, "application/json");
+  httpd_resp_send_chunk(req, "[", 1);
+  if (sdOK) {
+    File root = SD_MMC.open("/ELEDA");
+    bool first = true;
+    if (root) {
+      File d = root.openNextFile();
+      while (d) {
+        if (d.isDirectory()) {
+          char p[48], line[96]; const char *nm = d.name();
+          const char *base = strrchr(nm, '/'); base = base ? base + 1 : nm;
+          snprintf(p, sizeof(p), "/ELEDA/%s/video.mjpeg", base);
+          File v = SD_MMC.open(p);
+          snprintf(line, sizeof(line), "%s{\"f\":\"%s\",\"kb\":%lu}", first ? "" : ",", base, v ? (unsigned long)(v.size() / 1024) : 0UL);
+          if (v) v.close();
+          httpd_resp_send_chunk(req, line, strlen(line)); first = false;
+        }
+        d.close(); d = root.openNextFile();
+      }
+      root.close();
+    }
+  }
+  httpd_resp_send_chunk(req, "]", 1);
+  return httpd_resp_send_chunk(req, NULL, 0);
+}
+
+static esp_err_t dl_handler(httpd_req_t *req) {
+  char q[96] = {0}, f[16] = {0}, n[16] = {0}, p[64];
+  httpd_req_get_url_query_str(req, q, sizeof(q));
+  httpd_query_key_value(q, "f", f, sizeof(f));
+  httpd_query_key_value(q, "n", n, sizeof(n));
+  cors(req);
+  if (recording) { httpd_resp_set_status(req, "409 Conflict"); return httpd_resp_send(req, "recording", HTTPD_RESP_USE_STRLEN); }
+  if (strstr(f, "..") || strstr(n, "..") || strchr(n, '/')) return httpd_resp_send_404(req);
+  snprintf(p, sizeof(p), "/ELEDA/%s/%s", f, n);
+  File file = SD_MMC.open(p);
+  if (!file) return httpd_resp_send_404(req);
+  httpd_resp_set_type(req, strstr(n, ".csv") ? "text/csv" : "application/octet-stream");
+  char cd[64]; snprintf(cd, sizeof(cd), "attachment; filename=%s_%s", f, n);
+  httpd_resp_set_hdr(req, "Content-Disposition", cd);
+  static uint8_t chunk[4096];
+  esp_err_t r = ESP_OK; size_t k;
+  while ((k = file.read(chunk, sizeof(chunk))) > 0 && r == ESP_OK) r = httpd_resp_send_chunk(req, (const char *)chunk, k);
+  file.close();
+  if (r == ESP_OK) httpd_resp_send_chunk(req, NULL, 0);
+  return r;
+}
+
+static esp_err_t preset_handler(httpd_req_t *req) {
+  char q[32] = {0}, p[16] = {0};
+  httpd_req_get_url_query_str(req, q, sizeof(q));
+  httpd_query_key_value(q, "p", p, sizeof(p));
+  sensor_t *s = esp_camera_sensor_get();
+  if (!strcmp(p, "fast")) {             // 고속 낙하 — 셔터를 짧게 (모션블러 감소)
+    s->set_exposure_ctrl(s, 0); s->set_aec_value(s, 120); s->set_gain_ctrl(s, 1); s->set_gainceiling(s, (gainceiling_t)4);
+  } else if (!strcmp(p, "terrain")) {   // 지면 분석 — 노출 고정·흑백
+    s->set_exposure_ctrl(s, 0); s->set_aec_value(s, 300); s->set_gain_ctrl(s, 0); s->set_agc_gain(s, 2); s->set_special_effect(s, 2);
+  } else {                              // auto
+    s->set_exposure_ctrl(s, 1); s->set_gain_ctrl(s, 1); s->set_special_effect(s, 0); s->set_gainceiling(s, (gainceiling_t)2);
+  }
+  cors(req); return httpd_resp_send(req, p, HTTPD_RESP_USE_STRLEN);
+}
+
+static esp_err_t basic_handler(httpd_req_t *req) {
+  static const char html[] =
+    "<!DOCTYPE html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+    "<title>SRC E-LEDA CAM</title><style>body{background:#0b1118;color:#cfe0ef;font-family:sans-serif;margin:14px}"
+    "img{width:100%;max-width:640px;border:1px solid #2b4257;background:#000}button,a.b{background:#16222f;color:#cfe0ef;"
+    "border:1px solid #2b4257;padding:8px 12px;margin:3px;border-radius:6px;text-decoration:none;display:inline-block}"
+    "#s{font-family:monospace;font-size:13px;white-space:pre;color:#8fd3a8}.r{background:#c0392b!important}</style></head><body>"
+    "<h3>SRC E-LEDA 하강 카메라</h3><img id=v src='http://192.168.4.1:81/stream'><div>"
+    "<button onclick=\"fetch('/rec?on=1')\" class=r>● 기록 시작</button><button onclick=\"fetch('/rec?on=0')\">■ 정지</button>"
+    "<button onclick=\"fetch('/preset?p=auto')\">자동노출</button><button onclick=\"fetch('/preset?p=fast')\">고속셔터</button></div>"
+    "<div id=s></div><h4>비행 기록</h4><div id=f></div><script>"
+    "setInterval(()=>fetch('/status').then(r=>r.json()).then(j=>{s.textContent="
+    "`REC ${j.rec?'●':'○'}  ${j.flight}  ${j.frames} fr  ${j.kb} KB  drop ${j.dropped}\\n`+"
+    "`FPS ${j.fps}  상태 ${j.state}  고도 ${j.dist} cm  ${j.v} m/s\\nVBAT ${j.vbat} mV  SERVO ${j.vservo} mV  SD ${j.sd_free_mb} MB`}),700);"
+    "function L(){fetch('/files').then(r=>r.json()).then(a=>{f.innerHTML=a.map(x=>`${x.f} (${x.kb} KB) `+"
+    "['video.mjpeg','index.csv','tel.csv'].map(n=>`<a class=b href='/dl?f=${x.f}&n=${n}'>${n}</a>`).join('')).join('<br>')})}L();setInterval(L,5000)"
+    "<" "/script></body></html>";
+  httpd_resp_set_type(req, "text/html");
+  return httpd_resp_send(req, html, HTTPD_RESP_USE_STRLEN);
+}
+
+//@if GCS
+// ══════════════════════════════════════════════════════════
+// GNC 관제소 (E-LEDA GCS) — 영상분석·타겟 중앙 오차·오차범위
+// 브라우저에서 분석하므로 ESP32 부담은 화면 파일 전송뿐이다
+// ══════════════════════════════════════════════════════════
+static const char GCS_HTML[] PROGMEM = R"rawliteral(
+%%GCSHTML%%
+)rawliteral";
+
+static esp_err_t gcs_handler(httpd_req_t *req) {
+  httpd_resp_set_type(req, "text/html; charset=utf-8");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+  return httpd_resp_send(req, GCS_HTML, HTTPD_RESP_USE_STRLEN);
+}
+//@endif
+
+void startServers() {
+  httpd_config_t c = HTTPD_DEFAULT_CONFIG();
+  c.server_port = 80; c.ctrl_port = 32768; c.max_uri_handlers = 10; c.stack_size = 6144; c.lru_purge_enable = true;
+  httpd_uri_t u[] = {
+//@if GCS
+    {"/", HTTP_GET, gcs_handler, NULL}, {"/basic", HTTP_GET, basic_handler, NULL},
+//@else
+    {"/", HTTP_GET, basic_handler, NULL},
+//@endif
+    {"/status", HTTP_GET, status_handler, NULL},
+    {"/rec", HTTP_GET, rec_handler, NULL}, {"/files", HTTP_GET, files_handler, NULL},
+    {"/dl", HTTP_GET, dl_handler, NULL}, {"/preset", HTTP_GET, preset_handler, NULL}};
+  if (httpd_start(&webSrv, &c) == ESP_OK)
+    for (auto &x : u) httpd_register_uri_handler(webSrv, &x);
+  c.server_port = 81; c.ctrl_port = 32769;
+  httpd_uri_t us = {"/stream", HTTP_GET, stream_handler, NULL};
+  if (httpd_start(&strmSrv, &c) == ESP_OK) httpd_register_uri_handler(strmSrv, &us);
+}
+
+// ══════════════════════════════════════════════════════════
+bool initSD() {
+  for (int i = 0; i < 3; i++) {
+    if (SD_MMC.begin("/sdcard", true)) {          // true = 1-bit 모드
+      if (SD_MMC.cardType() != CARD_NONE) return true;
+      SD_MMC.end();
+    }
+    delay(400);
+  }
+  return false;
+}
+
+void setup() {
+  Serial.setRxBufferSize(1024);                   // begin() 보다 먼저
+  Serial.begin(115200);                           // RX = GPIO3 ← 나노, TX = GPIO1 → 디버그
+  pinMode(STATUS_LED, OUTPUT); digitalWrite(STATUS_LED, HIGH);
+
+  camera_config_t cfg = {};
+  cfg.ledc_channel = LEDC_CHANNEL_0; cfg.ledc_timer = LEDC_TIMER_0;
+  cfg.pin_d0 = Y2_GPIO_NUM; cfg.pin_d1 = Y3_GPIO_NUM; cfg.pin_d2 = Y4_GPIO_NUM; cfg.pin_d3 = Y5_GPIO_NUM;
+  cfg.pin_d4 = Y6_GPIO_NUM; cfg.pin_d5 = Y7_GPIO_NUM; cfg.pin_d6 = Y8_GPIO_NUM; cfg.pin_d7 = Y9_GPIO_NUM;
+  cfg.pin_xclk = XCLK_GPIO_NUM; cfg.pin_pclk = PCLK_GPIO_NUM; cfg.pin_vsync = VSYNC_GPIO_NUM; cfg.pin_href = HREF_GPIO_NUM;
+  cfg.pin_sccb_sda = SIOD_GPIO_NUM; cfg.pin_sccb_scl = SIOC_GPIO_NUM;
+  cfg.pin_pwdn = PWDN_GPIO_NUM; cfg.pin_reset = RESET_GPIO_NUM;
+  cfg.xclk_freq_hz = 20000000; cfg.pixel_format = PIXFORMAT_JPEG;
+  cfg.frame_size = REC_SIZE; cfg.jpeg_quality = REC_QUAL; cfg.fb_count = 2;
+  cfg.fb_location = CAMERA_FB_IN_PSRAM; cfg.grab_mode = CAMERA_GRAB_LATEST;
+  if (esp_camera_init(&cfg) != ESP_OK) {
+    Serial.println("[fail] camera");
+    for (;;) { digitalWrite(STATUS_LED, !digitalRead(STATUS_LED)); delay(80); }
+  }
+  sensor_t *s = esp_camera_sensor_get();
+  s->set_vflip(s, CAM_VFLIP); s->set_hmirror(s, CAM_HMIRROR);
+  s->set_gainceiling(s, (gainceiling_t)2); s->set_lenc(s, 1);
+
+  for (int i = 0; i < N_SLOT; i++) {
+    slots[i].buf = (uint8_t *)ps_malloc(SLOT_MAX); slots[i].st = S_EMPTY;
+    if (!slots[i].buf) { Serial.printf("[warn] PSRAM slot %d 부족\n", i); slots[i].st = S_PEND; }
+  }
+  liveBuf = (uint8_t *)ps_malloc(SLOT_MAX);
+  liveMtx = xSemaphoreCreateMutex();
+  frameQ = xQueueCreate(N_SLOT - 4, sizeof(int));
+  telQ   = xQueueCreate(48, 112);
+
+  delay(1500);                                    // 나노 부팅 동안 대기 후 SD 초기화
+  sdOK = initSD();
+  Serial.printf("SD : %s\n", sdOK ? "OK" : "없음 — 스트림만 동작");
+  lampInit(); lampSet(0);
+
+  WiFi.mode(WIFI_AP);
+  WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1), IPAddress(255, 255, 255, 0));
+  WiFi.softAP(AP_SSID, AP_PASS, AP_CH, 0, 2);
+  esp_wifi_set_ps(WIFI_PS_NONE);
+  startServers();
+
+  xTaskCreatePinnedToCore(captureTask, "cap", 4096, NULL, 5, NULL, 1);
+  xTaskCreatePinnedToCore(writerTask,  "sd",  6144, NULL, 4, NULL, 0);
+  Serial.println("SRC LANDER PROJECT · E-LEDA CAM ready  http://192.168.4.1");
+}
+
+void loop() {
+  static char buf[112]; static uint8_t n = 0;
+  while (Serial.available()) {
+    char ch = Serial.read();
+    if (ch == '\n') { buf[n] = 0; if (n > 2) handleLine(buf); n = 0; }
+    else if (ch != '\r' && n < sizeof(buf) - 1) buf[n++] = ch;
+  }
+  bool low = LAMP_CM > 0 && tel.d > 0 && tel.d < LAMP_CM &&
+             (!strcmp(tel.st, "DESCENT") || !strcmp(tel.st, "DEPLOYING") || !strcmp(tel.st, "LANDED"));
+  lampSet(low ? LAMP_DUTY : 0);
+  digitalWrite(STATUS_LED, (millis() / (recording ? 120 : 1000)) % 2);
+  delay(2);
+}
+</script>
+
+<script type="text/plain" id="gcsB64">PCFET0NUWVBFIGh0bWw+CjxodG1sIGxhbmc9ImtvIj4KPGhlYWQ+CjxtZXRhIGNoYXJzZXQ9IlVURi04Ij4KPG1ldGEgbmFtZT0idmlld3BvcnQiIGNvbnRlbnQ9IndpZHRoPWRldmljZS13aWR0aCwgaW5pdGlhbC1zY2FsZT0xIj4KPHRpdGxlPkUtTEVEQSBHTkMg6rSA7KCc7IaMPC90aXRsZT4KPHN0eWxlPgovKiBWT0lDRSAgOiDslbzqsIQg6rSA7KCcIOy9mOyGlCDigJQg7Iir7J6Q64qUIO2BrOqzoCDsoJXtmZXtlZjqsowsIO2MkOygleydgCDtlZzriIjsl5AKICAgSURFQSAgIDog7LCp66WZ7ISgIO2VmOqwlSDsubTrqZTrnbzsnZgg7KGw7KSAIEhVRCjsi63snpDshKDCt+2XiOyaqeybkMK37Jik7LCo7YOA7JuQKSArIEdOQyDshLgg7Lm4IOqzhOq4sO2MkAogICBQSUNUVVJFOiDtlZjtlqUg7Lm066mU6528IOyYgeyDgSDsnITsl5Ag7YOA6rKfIOyDgeyekCwg7Jik7LCoIOuyoe2EsCwgMs+DIOyYpOywqO2DgOybkCwg7ZeI7JqpIOuwmOqyvSDsm5AKICAgQ09MT1VSL1RZUEU6IO2dkeyXsCDrsJTtg5UsIO2dsCDquIDsnpAsIOy9lOuwnO2KuCDqs4TquLDshKAsIO2MkOygleunjCDstIjroZ3Ct+yjvO2ZqcK367mo6rCVIMK3IOyLnOyKpO2FnCDqs6DrlJUgKyDqs6DsoJXtj60g7Iir7J6QCiAgIExBWU9VVCA6IOyDgeuLqCDsl7DqsrDspIQg4oaSIOyYgeyDgSjsmbzsqr0sIO2BrOqyjCkgKyBOL0cvQyDtjKjrhJAo7Jik66W47Kq9KSDihpIg7Jik7LCoIOq4sOuhnSDqt7jrnpjtlIQg4oaSIOqygOy2nCDshKTsoJXCt+uhnOq3uCAqLwo6cm9vdHtjb2xvci1zY2hlbWU6ZGFyazstLWJnOiMwZDEwMTQ7LS1wOiMxNTFhMjE7LS1wMjojMWMyMzJkOy0tbGluZTojMmIzNTQyOy0taW5rOiNlZWYyZjc7LS1pbmsyOiM5YWE2YjY7CiAtLWNvYjojNWI4MmZmOy0tb2s6IzM4ZDI3ZjstLXdhcm46I2YwYjEzYzstLWJhZDojZmY1ZDVkOy0tdGd0OiNmZjRmZDh9Cip7Ym94LXNpemluZzpib3JkZXItYm94O21pbi13aWR0aDowfQpib2R5e21hcmdpbjowO2JhY2tncm91bmQ6dmFyKC0tYmcpO2NvbG9yOnZhcigtLWluayk7Zm9udDoxNXB4LzEuNSBzeXN0ZW0tdWksLWFwcGxlLXN5c3RlbSwiQXBwbGUgU0QgR290aGljIE5lbyIsIk1hbGd1biBHb3RoaWMiLCJOb3RvIFNhbnMgS1IiLHNhbnMtc2VyaWY7b3ZlcmZsb3cteDpjbGlwfQoubW9ubywubnVte2ZvbnQtZmFtaWx5OnVpLW1vbm9zcGFjZSwiU0YgTW9ubyIsQ29uc29sYXMsIkQyQ29kaW5nIixtb25vc3BhY2U7Zm9udC12YXJpYW50LW51bWVyaWM6dGFidWxhci1udW1zfQpoZWFkZXJ7ZGlzcGxheTpmbGV4O2ZsZXgtd3JhcDp3cmFwO2dhcDoxMHB4O2FsaWduLWl0ZW1zOmNlbnRlcjtwYWRkaW5nOjEwcHggbWF4KDN2dywxMnB4KTtiYWNrZ3JvdW5kOnZhcigtLXApO2JvcmRlci1ib3R0b206MXB4IHNvbGlkIHZhcigtLWxpbmUpO3Bvc2l0aW9uOnN0aWNreTt0b3A6MDt6LWluZGV4OjV9CmhlYWRlciBoMXtmb250LXNpemU6MTlweDttYXJnaW46MCA4cHggMCAwO3doaXRlLXNwYWNlOm5vd3JhcH0Kc2VsZWN0LGlucHV0LGJ1dHRvbntmb250OjE1cHggc3lzdGVtLXVpLCJNYWxndW4gR290aGljIixzYW5zLXNlcmlmO2NvbG9yOnZhcigtLWluayk7YmFja2dyb3VuZDp2YXIoLS1wMik7Ym9yZGVyOjFweCBzb2xpZCB2YXIoLS1saW5lKTtib3JkZXItcmFkaXVzOjZweDttaW4taGVpZ2h0OjQwcHg7cGFkZGluZzo2cHggOXB4fQppbnB1dFt0eXBlPWNoZWNrYm94XXttaW4taGVpZ2h0OjA7d2lkdGg6MjBweDtoZWlnaHQ6MjBweDthY2NlbnQtY29sb3I6dmFyKC0tY29iKX0KaW5wdXRbdHlwZT1yYW5nZV17cGFkZGluZzowO21pbi1oZWlnaHQ6MzBweDthY2NlbnQtY29sb3I6dmFyKC0tY29iKX0KYnV0dG9ue2N1cnNvcjpwb2ludGVyO2ZvbnQtd2VpZ2h0OjYwMH1idXR0b24ucHJpe2JhY2tncm91bmQ6dmFyKC0tY29iKTtib3JkZXItY29sb3I6dmFyKC0tY29iKTtjb2xvcjojZmZmfQpidXR0b24uc217bWluLWhlaWdodDozNHB4O3BhZGRpbmc6M3B4IDEwcHg7Zm9udC1zaXplOjE0cHh9Cjpmb2N1cy12aXNpYmxle291dGxpbmU6MnB4IHNvbGlkIHZhcigtLWNvYik7b3V0bGluZS1vZmZzZXQ6MXB4fQoucGlsbHtib3JkZXItcmFkaXVzOjk5cHg7cGFkZGluZzo0cHggMTJweDtmb250LXNpemU6MTNweDtib3JkZXI6MXB4IHNvbGlkIHZhcigtLWxpbmUpO3doaXRlLXNwYWNlOm5vd3JhcH0KLnBpbGwub2t7Ym9yZGVyLWNvbG9yOnZhcigtLW9rKTtjb2xvcjp2YXIoLS1vayl9LnBpbGwud2Fybntib3JkZXItY29sb3I6dmFyKC0td2Fybik7Y29sb3I6dmFyKC0td2Fybil9LnBpbGwuYmFke2JvcmRlci1jb2xvcjp2YXIoLS1iYWQpO2NvbG9yOnZhcigtLWJhZCl9Cm1haW57cGFkZGluZzoxMnB4IG1heCgzdncsMTJweCk7ZGlzcGxheTpncmlkO2dyaWQtdGVtcGxhdGUtY29sdW1uczptaW5tYXgoMCwxLjU1ZnIpIG1pbm1heCgzMDBweCwxZnIpO2dhcDoxMnB4O21heC13aWR0aDoxNTAwcHg7bWFyZ2luOjAgYXV0b30KLmNhcmR7YmFja2dyb3VuZDp2YXIoLS1wKTtib3JkZXI6MXB4IHNvbGlkIHZhcigtLWxpbmUpO2JvcmRlci1yYWRpdXM6OHB4O3BhZGRpbmc6MTJweH0KLnZpZXdlcntwb3NpdGlvbjpyZWxhdGl2ZTtiYWNrZ3JvdW5kOiMwMDA7Ym9yZGVyLXJhZGl1czo4cHg7b3ZlcmZsb3c6aGlkZGVuO2JvcmRlcjoxcHggc29saWQgdmFyKC0tbGluZSl9CiN2aWV3e2Rpc3BsYXk6YmxvY2s7d2lkdGg6MTAwJTtoZWlnaHQ6YXV0bzthc3BlY3QtcmF0aW86NC8zO2N1cnNvcjpjcm9zc2hhaXI7dG91Y2gtYWN0aW9uOm1hbmlwdWxhdGlvbn0KLmJhcntkaXNwbGF5OmZsZXg7ZmxleC13cmFwOndyYXA7Z2FwOjhweDthbGlnbi1pdGVtczpjZW50ZXI7bWFyZ2luLXRvcDo4cHh9Ci52ZXJkaWN0e2JvcmRlci1yYWRpdXM6OHB4O3BhZGRpbmc6MTJweCAxNHB4O21hcmdpbi1ib3R0b206MTBweDtib3JkZXI6MnB4IHNvbGlkIHZhcigtLWxpbmUpfQoudmVyZGljdCAudntmb250LXNpemU6Y2xhbXAoMjZweCwzLjR2dywzNnB4KTtmb250LXdlaWdodDo4MDA7bGluZS1oZWlnaHQ6MS4xfQoudmVyZGljdCAuc3tjb2xvcjp2YXIoLS1pbmsyKTtmb250LXNpemU6MTRweH0KLnZlcmRpY3Qub2t7Ym9yZGVyLWNvbG9yOnZhcigtLW9rKX0udmVyZGljdC5vayAudntjb2xvcjp2YXIoLS1vayl9Ci52ZXJkaWN0Lndhcm57Ym9yZGVyLWNvbG9yOnZhcigtLXdhcm4pfS52ZXJkaWN0Lndhcm4gLnZ7Y29sb3I6dmFyKC0td2Fybil9Ci52ZXJkaWN0LmJhZHtib3JkZXItY29sb3I6dmFyKC0tYmFkKX0udmVyZGljdC5iYWQgLnZ7Y29sb3I6dmFyKC0tYmFkKX0KLmduYyBoMntmb250LXNpemU6MTRweDttYXJnaW46MCAwIDhweDtjb2xvcjp2YXIoLS1pbmsyKTtmb250LXdlaWdodDo3MDB9Ci5nbmMgaDIgYntkaXNwbGF5OmlubGluZS1ibG9jazt3aWR0aDoyMnB4O2hlaWdodDoyMnB4O2JvcmRlci1yYWRpdXM6NHB4O2JhY2tncm91bmQ6dmFyKC0tY29iKTtjb2xvcjojZmZmO3RleHQtYWxpZ246Y2VudGVyO2xpbmUtaGVpZ2h0OjIycHg7bWFyZ2luLXJpZ2h0OjZweH0KLmduYysuZ25je21hcmdpbi10b3A6MTBweH0KLmt2e2Rpc3BsYXk6Z3JpZDtncmlkLXRlbXBsYXRlLWNvbHVtbnM6cmVwZWF0KDMsbWlubWF4KDAsMWZyKSk7Z2FwOjZweH0KLmt2IGRpdntiYWNrZ3JvdW5kOnZhcigtLXAyKTtib3JkZXItcmFkaXVzOjZweDtwYWRkaW5nOjdweCA5cHh9Ci5rdiBzcGFue2Rpc3BsYXk6YmxvY2s7Zm9udC1zaXplOjEycHg7Y29sb3I6dmFyKC0taW5rMil9Ci5rdiBie2ZvbnQtc2l6ZToxOXB4O3doaXRlLXNwYWNlOm5vd3JhcH0KLmFkdmljZXttYXJnaW4tdG9wOjhweDtmb250LXNpemU6MTVweDtiYWNrZ3JvdW5kOnZhcigtLXAyKTtib3JkZXItbGVmdDo0cHggc29saWQgdmFyKC0tY29iKTtwYWRkaW5nOjhweCAxMHB4O2JvcmRlci1yYWRpdXM6NHB4fQoud2lkZXtncmlkLWNvbHVtbjoxLy0xfQouZmlne3Bvc2l0aW9uOnJlbGF0aXZlO2hlaWdodDoyMDBweH0uZmlnIHN2Z3twb3NpdGlvbjphYnNvbHV0ZTtpbnNldDowO3dpZHRoOjEwMCU7aGVpZ2h0OjEwMCV9Ci5zZXR7ZGlzcGxheTpncmlkO2dyaWQtdGVtcGxhdGUtY29sdW1uczpyZXBlYXQoYXV0by1maWxsLG1pbm1heCgyMzBweCwxZnIpKTtnYXA6NHB4IDE4cHh9Ci5me2Rpc3BsYXk6Z3JpZDtncmlkLXRlbXBsYXRlLWNvbHVtbnM6bWlubWF4KDAsMWZyKSAxMjBweDtnYXA6NnB4O2FsaWduLWl0ZW1zOmNlbnRlcjtwYWRkaW5nOjVweCAwO2JvcmRlci1ib3R0b206MXB4IGRhc2hlZCB2YXIoLS1saW5lKX0KLmYgbGFiZWx7Zm9udC1zaXplOjE0cHh9LmYgLnV7Zm9udC1zaXplOjEycHg7Y29sb3I6dmFyKC0taW5rMil9Ci5zd2F0Y2h7d2lkdGg6NDBweDtoZWlnaHQ6MzBweDtib3JkZXItcmFkaXVzOjVweDtib3JkZXI6MXB4IHNvbGlkIHZhcigtLWxpbmUpfQojbG9ne2hlaWdodDoxODBweDtvdmVyZmxvdzphdXRvO2ZvbnQtc2l6ZToxM3B4O2JhY2tncm91bmQ6dmFyKC0tcDIpO2JvcmRlci1yYWRpdXM6NnB4O3BhZGRpbmc6NnB4IDhweH0KI2xvZyBkaXZ7Ym9yZGVyLWJvdHRvbToxcHggc29saWQgdmFyKC0tbGluZSk7cGFkZGluZzoycHggMH0KLnNtYWxse2ZvbnQtc2l6ZToxM3B4O2NvbG9yOnZhcigtLWluazIpfQoubXNne3BhZGRpbmc6OHB4IDEwcHg7Ym9yZGVyLXJhZGl1czo2cHg7YmFja2dyb3VuZDojMmExZDEwO2JvcmRlci1sZWZ0OjRweCBzb2xpZCB2YXIoLS13YXJuKTtmb250LXNpemU6MTRweDttYXJnaW4tdG9wOjhweH0KLmhpZGV7ZGlzcGxheTpub25lIWltcG9ydGFudH0KLmNvbHN7ZGlzcGxheTpncmlkO2dyaWQtdGVtcGxhdGUtY29sdW1uczptaW5tYXgoMCwxLjJmcikgbWlubWF4KDAsMWZyKTtnYXA6MTJweH0KQG1lZGlhKG1heC13aWR0aDo5ODBweCl7bWFpbntncmlkLXRlbXBsYXRlLWNvbHVtbnM6bWlubWF4KDAsMWZyKX0uY29sc3tncmlkLXRlbXBsYXRlLWNvbHVtbnM6bWlubWF4KDAsMWZyKX19CkBtZWRpYShtYXgtd2lkdGg6NjAwcHgpey5rdntncmlkLXRlbXBsYXRlLWNvbHVtbnM6cmVwZWF0KDIsbWlubWF4KDAsMWZyKSl9aGVhZGVyIGgxe2ZvbnQtc2l6ZToxN3B4fX0KCiNzcGxhc2h7cG9zaXRpb246Zml4ZWQ7aW5zZXQ6MDt6LWluZGV4OjEwMDA7ZGlzcGxheTpncmlkO3BsYWNlLWl0ZW1zOmNlbnRlcjtiYWNrZ3JvdW5kOnJhZGlhbC1ncmFkaWVudChlbGxpcHNlIGF0IDUwJSAxMTUlLCMxYjJjNWMgMCUsIzA3MGExMiA2MiUpO2NvbG9yOiNmZmY7Y3Vyc29yOnBvaW50ZXI7dHJhbnNpdGlvbjpvcGFjaXR5IC42c30KI3NwbGFzaC5vdXR7b3BhY2l0eTowO3BvaW50ZXItZXZlbnRzOm5vbmV9CiNzcGxhc2ggLnNwe3RleHQtYWxpZ246Y2VudGVyO3BhZGRpbmc6MjBweH0KI3NwbGFzaCBzdmd7d2lkdGg6bWluKDIzMHB4LDQ4dncpO2hlaWdodDphdXRvO292ZXJmbG93OnZpc2libGV9CiNzcGxhc2ggLnR7Zm9udDo4MDAgY2xhbXAoMzBweCw3dncsNjRweCkvMS4wNSBzeXN0ZW0tdWksIk1hbGd1biBHb3RoaWMiLHNhbnMtc2VyaWY7bGV0dGVyLXNwYWNpbmc6LjA1ZW07bWFyZ2luOjE2cHggMCA4cHg7d2hpdGUtc3BhY2U6bm93cmFwfQojc3BsYXNoIC50IHNwYW57ZGlzcGxheTppbmxpbmUtYmxvY2s7b3BhY2l0eTowO3RyYW5zZm9ybTp0cmFuc2xhdGVZKDE0cHgpO2FuaW1hdGlvbjpzcEluIC40NXMgZm9yd2FyZHN9CiNzcGxhc2ggLnMxe21hcmdpbjowO2NvbG9yOiNhOWI4ZDg7Zm9udDo1MDAgY2xhbXAoMTNweCwyLjR2dywxNnB4KSBzeXN0ZW0tdWksIk1hbGd1biBHb3RoaWMiLHNhbnMtc2VyaWY7b3BhY2l0eTowO2FuaW1hdGlvbjpzcEZhZGUgLjZzIDEuNnMgZm9yd2FyZHN9CiNzcGxhc2ggLnNre3Bvc2l0aW9uOmFic29sdXRlO2JvdHRvbToxOHB4O2xlZnQ6MDtyaWdodDowO3RleHQtYWxpZ246Y2VudGVyO2ZvbnQ6MTNweCBzeXN0ZW0tdWksIk1hbGd1biBHb3RoaWMiLHNhbnMtc2VyaWY7Y29sb3I6IzZmN2Y5Zn0KI3NwbGFzaCAubGR7YW5pbWF0aW9uOnNwRHJvcCAxLjVzIGN1YmljLWJlemllciguMiwuNywuMywxKSBmb3J3YXJkc30KI3NwbGFzaCAuY2h7YW5pbWF0aW9uOnNwQ2h1dGUgMS45cyBmb3J3YXJkc30KI3NwbGFzaCAubHV7YW5pbWF0aW9uOnNwT3V0IC4yNXMgMS4yNXMgZm9yd2FyZHN9CiNzcGxhc2ggLmxne29wYWNpdHk6MDthbmltYXRpb246c3BGYWRlIC4zcyAxLjM1cyBmb3J3YXJkc30KI3NwbGFzaCAuZHVzdHtvcGFjaXR5OjA7YW5pbWF0aW9uOnNwRHVzdCAuOXMgMS40NXMgZm9yd2FyZHN9CkBrZXlmcmFtZXMgc3BEcm9we2Zyb217dHJhbnNmb3JtOnRyYW5zbGF0ZVkoLTExMHB4KX10b3t0cmFuc2Zvcm06bm9uZX19CkBrZXlmcmFtZXMgc3BDaHV0ZXswJSw3MiV7b3BhY2l0eToxO3RyYW5zZm9ybTpub25lfTEwMCV7b3BhY2l0eTowO3RyYW5zZm9ybTp0cmFuc2xhdGUoMjZweCwtMzRweCl9fQpAa2V5ZnJhbWVzIHNwSW57dG97b3BhY2l0eToxO3RyYW5zZm9ybTpub25lfX0KQGtleWZyYW1lcyBzcEZhZGV7dG97b3BhY2l0eToxfX0KQGtleWZyYW1lcyBzcE91dHt0b3tvcGFjaXR5OjB9fQpAa2V5ZnJhbWVzIHNwRHVzdHswJXtvcGFjaXR5Oi43O3RyYW5zZm9ybTpzY2FsZVgoLjQpfTEwMCV7b3BhY2l0eTowO3RyYW5zZm9ybTpzY2FsZVgoMS42KX19CkBtZWRpYShwcmVmZXJzLXJlZHVjZWQtbW90aW9uOnJlZHVjZSl7I3NwbGFzaCAqe2FuaW1hdGlvbjpub25lIWltcG9ydGFudDtvcGFjaXR5OjEhaW1wb3J0YW50O3RyYW5zZm9ybTpub25lIWltcG9ydGFudH0jc3BsYXNoIC5jaCwjc3BsYXNoIC5sdSwjc3BsYXNoIC5kdXN0e2Rpc3BsYXk6bm9uZX19Cjwvc3R5bGU+CjwvaGVhZD4KPGJvZHk+CjxkaXYgaWQ9InNwbGFzaCIgcm9sZT0iZGlhbG9nIiBhcmlhLWxhYmVsPSJTUkMgTEFOREVSIFBST0pFQ1Qg7Iuc7J6RIO2ZlOuptCI+CiA8ZGl2IGNsYXNzPSJzcCI+CiAgPHN2ZyB2aWV3Qm94PSIwIDAgMjAwIDIwMCIgYXJpYS1oaWRkZW49InRydWUiPgogICA8ZyBjbGFzcz0iZHVzdCIgc3R5bGU9InRyYW5zZm9ybS1vcmlnaW46MTAwcHggMTg2cHgiPjxlbGxpcHNlIGN4PSIxMDAiIGN5PSIxODYiIHJ4PSI2MCIgcnk9IjUiIGZpbGw9IiNjOWI3OWEiLz48L2c+CiAgIDxsaW5lIHgxPSIxMCIgeTE9IjE4OCIgeDI9IjE5MCIgeTI9IjE4OCIgc3Ryb2tlPSIjNTU2MjdkIiBzdHJva2Utd2lkdGg9IjIiLz4KICAgPGcgY2xhc3M9ImxkIj4KICAgIDxnIGNsYXNzPSJjaCI+PHBhdGggZD0iTTUyIDcwIFExMDAgOCAxNDggNzAgWiIgZmlsbD0iI2U4MjMzZiIvPjxwYXRoIGQ9Ik01MiA3MCBRMTAwIDQwIDE0OCA3MCIgZmlsbD0iI2I4MTczMCIvPgogICAgIDxwYXRoIGQ9Ik01NCA3MCBMODQgMTI4IE0xMDAgNjYgTDEwMCAxMjQgTTE0NiA3MCBMMTE2IDEyOCIgc3Ryb2tlPSIjZTdlY2Y1IiBzdHJva2Utd2lkdGg9IjEuNCIgZmlsbD0ibm9uZSIvPjwvZz4KICAgIDxnIGNsYXNzPSJsdSIgc3Ryb2tlPSIjOWZiMGQwIiBzdHJva2Utd2lkdGg9IjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCI+PGxpbmUgeDE9IjcyIiB5MT0iMTQwIiB4Mj0iNjIiIHkyPSIxMTIiLz48bGluZSB4MT0iMTI4IiB5MT0iMTQwIiB4Mj0iMTM4IiB5Mj0iMTEyIi8+PC9nPgogICAgPGcgY2xhc3M9ImxnIiBzdHJva2U9IiM5ZmIwZDAiIHN0cm9rZS13aWR0aD0iNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48bGluZSB4MT0iNzIiIHkxPSIxNDgiIHgyPSI0OCIgeTI9IjE4MiIvPjxsaW5lIHgxPSIxMjgiIHkxPSIxNDgiIHgyPSIxNTIiIHkyPSIxODIiLz4KICAgICA8bGluZSB4MT0iNDAiIHkxPSIxODQiIHgyPSI1NiIgeTI9IjE4NCIvPjxsaW5lIHgxPSIxNDQiIHkxPSIxODQiIHgyPSIxNjAiIHkyPSIxODQiLz48L2c+CiAgICA8cGF0aCBkPSJNODAgMTI0IEgxMjAgTDEzMiAxMzYgVjE1MiBMMTIwIDE2NCBIODAgTDY4IDE1MiBWMTM2IFoiIGZpbGw9IiNjOTlhMmUiIHN0cm9rZT0iI2YxY2Y3YSIgc3Ryb2tlLXdpZHRoPSIyIi8+CiAgICA8cmVjdCB4PSI4NiIgeT0iMTM0IiB3aWR0aD0iMTIiIGhlaWdodD0iOSIgZmlsbD0iI2U0Yjk1NSIgb3BhY2l0eT0iLjciLz48cmVjdCB4PSIxMDIiIHk9IjE0NiIgd2lkdGg9IjE0IiBoZWlnaHQ9IjgiIGZpbGw9IiNhNzdkMjIiLz4KICAgPC9nPgogIDwvc3ZnPgogIDxkaXYgY2xhc3M9InQiPjxzcGFuIHN0eWxlPSJhbmltYXRpb24tZGVsYXk6MC40NTBzIj5TPC9zcGFuPjxzcGFuIHN0eWxlPSJhbmltYXRpb24tZGVsYXk6MC40OTVzIj5SPC9zcGFuPjxzcGFuIHN0eWxlPSJhbmltYXRpb24tZGVsYXk6MC41NDBzIj5DPC9zcGFuPjxzcGFuIHN0eWxlPSJhbmltYXRpb24tZGVsYXk6MC41ODVzIj4mbmJzcDs8L3NwYW4+PHNwYW4gc3R5bGU9ImFuaW1hdGlvbi1kZWxheTowLjYzMHMiPkw8L3NwYW4+PHNwYW4gc3R5bGU9ImFuaW1hdGlvbi1kZWxheTowLjY3NXMiPkE8L3NwYW4+PHNwYW4gc3R5bGU9ImFuaW1hdGlvbi1kZWxheTowLjcyMHMiPk48L3NwYW4+PHNwYW4gc3R5bGU9ImFuaW1hdGlvbi1kZWxheTowLjc2NXMiPkQ8L3NwYW4+PHNwYW4gc3R5bGU9ImFuaW1hdGlvbi1kZWxheTowLjgxMHMiPkU8L3NwYW4+PHNwYW4gc3R5bGU9ImFuaW1hdGlvbi1kZWxheTowLjg1NXMiPlI8L3NwYW4+PHNwYW4gc3R5bGU9ImFuaW1hdGlvbi1kZWxheTowLjkwMHMiPiZuYnNwOzwvc3Bhbj48c3BhbiBzdHlsZT0iYW5pbWF0aW9uLWRlbGF5OjAuOTQ1cyI+UDwvc3Bhbj48c3BhbiBzdHlsZT0iYW5pbWF0aW9uLWRlbGF5OjAuOTkwcyI+Ujwvc3Bhbj48c3BhbiBzdHlsZT0iYW5pbWF0aW9uLWRlbGF5OjEuMDM1cyI+Tzwvc3Bhbj48c3BhbiBzdHlsZT0iYW5pbWF0aW9uLWRlbGF5OjEuMDgwcyI+Sjwvc3Bhbj48c3BhbiBzdHlsZT0iYW5pbWF0aW9uLWRlbGF5OjEuMTI1cyI+RTwvc3Bhbj48c3BhbiBzdHlsZT0iYW5pbWF0aW9uLWRlbGF5OjEuMTcwcyI+Qzwvc3Bhbj48c3BhbiBzdHlsZT0iYW5pbWF0aW9uLWRlbGF5OjEuMjE1cyI+VDwvc3Bhbj48L2Rpdj4KICA8cCBjbGFzcz0iczEiPlBVTVBLSU4gSURFQSBGQUNUT1JZIE1BS0VSU1BBQ0UgwrcgRS1MRURBIO2WieyEseywqeulmeuhnOu0hzwvcD4KIDwvZGl2PgogPGRpdiBjbGFzcz0ic2siPu2ZlOuptOydhCDriITrpbTrqbQg67CU66GcIOyLnOyeke2VqeuLiOuLpDwvZGl2Pgo8L2Rpdj4KPHNjcmlwdD57Y29uc3Qgcz1kb2N1bWVudC5nZXRFbGVtZW50QnlJZCgnc3BsYXNoJyk7Y29uc3QgZW5kPSgpPT57aWYoIXN8fHMuY2xhc3NMaXN0LmNvbnRhaW5zKCdvdXQnKSlyZXR1cm47cy5jbGFzc0xpc3QuYWRkKCdvdXQnKTtzZXRUaW1lb3V0KCgpPT5zLnJlbW92ZSgpLDcwMCl9O3MuYWRkRXZlbnRMaXN0ZW5lcignY2xpY2snLGVuZCk7ZG9jdW1lbnQuYWRkRXZlbnRMaXN0ZW5lcigna2V5ZG93bicsZW5kLHtvbmNlOnRydWV9KTtzZXRUaW1lb3V0KGVuZCxtYXRjaE1lZGlhKCcocHJlZmVycy1yZWR1Y2VkLW1vdGlvbjogcmVkdWNlKScpLm1hdGNoZXM/MTMwMDozMzAwKX08L3NjcmlwdD4KCjxoZWFkZXI+CiA8aDE+RS1MRURBIEdOQyDqtIDsoJzshow8L2gxPgogPHNlbGVjdCBpZD0ic3JjIiBhcmlhLWxhYmVsPSLsmIHsg4Eg7J6F66ClIj4KICA8b3B0aW9uIHZhbHVlPSJzaW0iPuyLnOuurOugiOydtOyFmCAo7Jew7Iq1KTwvb3B0aW9uPgogIDxvcHRpb24gdmFsdWU9ImxpdmUiPkVTUDMyLUNBTSDsi6Tsi5zqsIQ8L29wdGlvbj4KICA8b3B0aW9uIHZhbHVlPSJtanBlZyI+U0Qg6riw66GdIOyerOyDnSAodmlkZW8ubWpwZWcpPC9vcHRpb24+CiAgPG9wdGlvbiB2YWx1ZT0idmlkZW8iPuuPmeyYgeyDgSDtjIzsnbwgKG1wNCk8L29wdGlvbj4KIDwvc2VsZWN0PgogPGlucHV0IGlkPSJpcCIgY2xhc3M9Im1vbm8iIHZhbHVlPSIxOTIuMTY4LjQuMSIgc2l6ZT0iMTIiIGFyaWEtbGFiZWw9Iuy5tOuplOudvCDso7zshowiPgogPGJ1dHRvbiBjbGFzcz0icHJpIiBpZD0iZ28iPuyXsOqysCAvIOyLnOyekTwvYnV0dG9uPgogPHNwYW4gY2xhc3M9InBpbGwiIGlkPSJwTGluayI+66eB7YGsIOKAlDwvc3Bhbj4KIDxzcGFuIGNsYXNzPSJwaWxsIiBpZD0icEZwcyI+4oCUIGZwczwvc3Bhbj4KIDxzcGFuIGNsYXNzPSJwaWxsIiBpZD0icFJlYyI+UkVDIOKAlDwvc3Bhbj4KPC9oZWFkZXI+Cgo8bWFpbj4KIDxzZWN0aW9uPgogIDxkaXYgY2xhc3M9InZpZXdlciI+PGNhbnZhcyBpZD0idmlldyIgd2lkdGg9IjY0MCIgaGVpZ2h0PSI0ODAiIGFyaWEtbGFiZWw9Iu2VmO2WpSDsubTrqZTrnbwg7JiB7IOB6rO8IOyhsOykgCDtkZzsi5wiPjwvY2FudmFzPjwvZGl2PgogIDxkaXYgY2xhc3M9ImJhciIgaWQ9ImxpdmVCYXIiPgogICA8YnV0dG9uIGNsYXNzPSJzbSIgZGF0YS1jbWQ9InJlYz9vbj0xIj7il48g6riw66GdIOyLnOyekTwvYnV0dG9uPjxidXR0b24gY2xhc3M9InNtIiBkYXRhLWNtZD0icmVjP29uPTAiPuKWoCDsoJXsp4A8L2J1dHRvbj4KICAgPGJ1dHRvbiBjbGFzcz0ic20iIGRhdGEtY21kPSJwcmVzZXQ/cD1hdXRvIj7snpDrj5nrhbjstpw8L2J1dHRvbj48YnV0dG9uIGNsYXNzPSJzbSIgZGF0YS1jbWQ9InByZXNldD9wPWZhc3QiPuqzoOyGjeyFlO2EsDwvYnV0dG9uPgogICA8YnV0dG9uIGNsYXNzPSJzbSIgaWQ9ImZyZWV6ZSI+7J287Iuc7KCV7KeAPC9idXR0b24+CiAgIDxzcGFuIGNsYXNzPSJzbWFsbCI+7JiB7IOB7J2EIOuIhOultOuptCDqt7gg7KeA7KCQIOyDieydhCDtg4Dqsp8g7IOJ7Jy866GcIOyeoeyKteuLiOuLpC48L3NwYW4+CiAgPC9kaXY+CiAgPGRpdiBjbGFzcz0iYmFyIGhpZGUiIGlkPSJmaWxlQmFyIj4KICAgPGlucHV0IHR5cGU9ImZpbGUiIGlkPSJmVmlkIiBhY2NlcHQ9Ii5tanBlZywubWpwZywuanBnLHZpZGVvLyoiIGFyaWEtbGFiZWw9IuyYgeyDgSDtjIzsnbwiPgogICA8bGFiZWwgY2xhc3M9InNtYWxsIj5pbmRleC5jc3YgPGlucHV0IHR5cGU9ImZpbGUiIGlkPSJmSWR4IiBhY2NlcHQ9Ii5jc3YsdGV4dC9jc3YiPjwvbGFiZWw+CiAgIDxidXR0b24gY2xhc3M9InNtIiBpZD0icGxheSI+7J6s7IOdPC9idXR0b24+CiAgIDxpbnB1dCB0eXBlPSJyYW5nZSIgaWQ9InNlZWsiIG1pbj0iMCIgbWF4PSIwIiB2YWx1ZT0iMCIgc3R5bGU9ImZsZXg6MTttaW4td2lkdGg6MTQwcHgiIGFyaWEtbGFiZWw9IuyerOyDnSDsnITsuZgiPgogICA8c3BhbiBjbGFzcz0ic21hbGwgbW9ubyIgaWQ9InNlZWtUeHQiPjAgLyAwPC9zcGFuPgogIDwvZGl2PgogIDxkaXYgaWQ9Im5vdGUiPjwvZGl2PgogIDxkaXYgY2xhc3M9ImNhcmQiIHN0eWxlPSJtYXJnaW4tdG9wOjEwcHgiPgogIDxkaXYgY2xhc3M9ImJhciIgc3R5bGU9Im1hcmdpbjowIDAgNnB4O2p1c3RpZnktY29udGVudDpzcGFjZS1iZXR3ZWVuIj48Yj7spJHslZkg7Jik7LCoIOq4sOuhnSAo7LWc6re8IDIw7LSIKTwvYj48c3BhbiBjbGFzcz0ic21hbGwiPu2MjOuekSA9IOy4oeyglSDsmKTssKggwrcg7KCQ7ISgID0g7ZeI7JqpIOuwmOqyvSDCtyDtmozsg4kg652gID0gMs+DIOyYpOywqOuylOychDwvc3Bhbj48L2Rpdj4KICA8ZGl2IGNsYXNzPSJmaWciIGlkPSJjaEZpZyI+PHN2ZyBpZD0iY2hhcnQiIHJvbGU9ImltZyIgYXJpYS1sYWJlbD0i7Iuc6rCE7JeQIOuUsOuluCDspJHslZkg7Jik7LCoIj48L3N2Zz48L2Rpdj4KIDwvZGl2PgogPC9zZWN0aW9uPgoKIDxzZWN0aW9uPgogIDxkaXYgY2xhc3M9InZlcmRpY3QiIGlkPSJ2ZXJkaWN0Ij48ZGl2IGNsYXNzPSJ2Ij7rjIDquLA8L2Rpdj48ZGl2IGNsYXNzPSJzIj7smIHsg4Eg7J6F66Cl7J2EIOqzoOultOqzoCDjgIzsl7DqsrAgLyDsi5zsnpHjgI3snYQg64iE66W07IS47JqUPC9kaXY+PC9kaXY+CiAgPGRpdiBjbGFzcz0iY2FyZCBnbmMiPjxoMj48Yj5OPC9iPu2VreuylSDigJQg7KeA6riIIOyWtOuUlOyXkCDsnojrgpg8L2gyPjxkaXYgY2xhc3M9Imt2IiBpZD0ia3ZOIj48L2Rpdj48L2Rpdj4KICA8ZGl2IGNsYXNzPSJjYXJkIGduYyI+PGgyPjxiPkc8L2I+7Jyg64+EIOKAlCDtg4Dqsp/snYAg7KSR7JWZ7JeQ7IScIOyWvOuniOuCmCDrspfslrTrgqzrgpg8L2gyPjxkaXYgY2xhc3M9Imt2IiBpZD0ia3ZHIj48L2Rpdj48ZGl2IGNsYXNzPSJhZHZpY2UiIGlkPSJhZHZHIj7igJQ8L2Rpdj48L2Rpdj4KICA8ZGl2IGNsYXNzPSJjYXJkIGduYyI+PGgyPjxiPkM8L2I+7KCc7Ja0IOKAlCDrrLTsl4fsnYQg7ZWY66m0IOuQmOuCmDwvaDI+PGRpdiBjbGFzcz0ia3YiIGlkPSJrdkMiPjwvZGl2PjxkaXYgY2xhc3M9ImFkdmljZSIgaWQ9ImFkdkMiPuKAlDwvZGl2PjwvZGl2PgogPC9zZWN0aW9uPgoKCiA8c2VjdGlvbiBjbGFzcz0iY2FyZCB3aWRlIGNvbHMiPgogIDxkaXY+CiAgIDxiPu2DgOqynyDqsoDstpwgwrcg7Lm066mU6528IOyEpOyglTwvYj4KICAgPGRpdiBjbGFzcz0ic2V0IiBpZD0ic2V0dGluZ3MiPjwvZGl2PgogIDwvZGl2PgogIDxkaXY+CiAgIDxkaXYgY2xhc3M9ImJhciIgc3R5bGU9Im1hcmdpbjowIDAgNnB4O2p1c3RpZnktY29udGVudDpzcGFjZS1iZXR3ZWVuIj48Yj7snbTrsqTtirggwrcg67aE7ISdIOq4sOuhnTwvYj4KICAgIDxzcGFuPjxidXR0b24gY2xhc3M9InNtIiBpZD0iY3N2U2F2ZSI+Q1NWIOyggOyepTwvYnV0dG9uPiA8YnV0dG9uIGNsYXNzPSJzbSIgaWQ9ImNzdkNvcHkiPkNTViDrs7Xsgqw8L2J1dHRvbj4gPGJ1dHRvbiBjbGFzcz0ic20iIGlkPSJjc3ZDbGVhciI+7KeA7Jqw6riwPC9idXR0b24+PC9zcGFuPjwvZGl2PgogICA8ZGl2IGlkPSJsb2ciIGNsYXNzPSJtb25vIj48L2Rpdj4KICAgPHAgY2xhc3M9InNtYWxsIiBpZD0iY3N2SW5mbyI+67aE7ISdIOqysOqzvOqwgCDsjJPsnbTrqbQg7ZSE66CI7J6E67OEIOyYpOywqOulvCBDU1Yg66GcIOyggOyepe2VoCDsiJgg7J6I7Iq164uI64ukLjwvcD4KICA8L2Rpdj4KIDwvc2VjdGlvbj4KPC9tYWluPgoKPGltZyBpZD0ibGl2ZUltZyIgYWx0PSIiIGNsYXNzPSJoaWRlIj4KPHZpZGVvIGlkPSJ2aWQiIGNsYXNzPSJoaWRlIiBtdXRlZCBwbGF5c2lubGluZT48L3ZpZGVvPgoKPHNjcmlwdD4Kewpjb25zdCAkPWlkPT5kb2N1bWVudC5nZXRFbGVtZW50QnlJZChpZCk7CmNvbnN0IGN2PSQoJ3ZpZXcnKSxjdHg9Y3YuZ2V0Q29udGV4dCgnMmQnLHt3aWxsUmVhZEZyZXF1ZW50bHk6ZmFsc2V9KSxXPWN2LndpZHRoLEg9Y3YuaGVpZ2h0Owpjb25zdCBBVz0xNjAsQUg9MTIwLGFjPWRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2NhbnZhcycpO2FjLndpZHRoPUFXO2FjLmhlaWdodD1BSDtjb25zdCBhY3R4PWFjLmdldENvbnRleHQoJzJkJyx7d2lsbFJlYWRGcmVxdWVudGx5OnRydWV9KTsKY29uc3QgZng9KHYsZD0xKT0+e2lmKCFOdW1iZXIuaXNGaW5pdGUodikpcmV0dXJuICfigJQnO2NvbnN0IHQ9di50b0ZpeGVkKGQpO3JldHVybiAvXi0wKFwuMCspPyQvLnRlc3QodCk/dC5zbGljZSgxKTp0fTsKY29uc3QgREVHPTE4MC9NYXRoLlBJOwoKLy8g4pSA4pSAIOyEpOyglSDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIAKY29uc3QgREVGPXttb2RlOidjb2xvcicsaHVlOjM1MCxodWVUb2w6MjIsc01pbjo0NSx2TWluOjM1LHRocjo3MCxtaW5BcmVhOjAuMDUsaHo6MTIsYWxwaGE6MC41LAogZm92OjY2LHJvdDowLHRndENtOjUwLHRvbENtOjE1LHRvbERlZzozLG1hbkg6Mi4wLHNob3dNYXNrOmZhbHNlLGNhbU9mZjowfTsKLy8g7L2U65OcIOyDneyEseq4sOqwgCDtjozsm6jslrTsl5Ag64Sj7Ja0IOykgCDquLDrs7jqsJIod2luZG93LkVMRURBX0NGRykuIOyDneyEseq4sCDshKTsoJXsnbQg67CU64CM66m0KF9zdGFtcCkg7KCA7J6l6rCS67O064ukIOyasOyEoO2VnOuLpApjb25zdCBFQz13aW5kb3cuRUxFREFfQ0ZHfHx7fTsKbGV0IEM9T2JqZWN0LmFzc2lnbih7fSxERUYsRUMpO3RyeXtjb25zdCBzdD1KU09OLnBhcnNlKGxvY2FsU3RvcmFnZS5nZXRJdGVtKCdlbGVkYUdjczEnKXx8J3t9Jyk7aWYoIUVDLl9zdGFtcHx8c3QuX3N0YW1wPT09RUMuX3N0YW1wKUM9T2JqZWN0LmFzc2lnbih7fSxERUYsRUMsc3QpfWNhdGNoKGUpe30KaWYoRUMuX3N0YW1wKUMuX3N0YW1wPUVDLl9zdGFtcDsKY29uc3Qgc2F2ZT0oKT0+e3RyeXtsb2NhbFN0b3JhZ2Uuc2V0SXRlbSgnZWxlZGFHY3MxJyxKU09OLnN0cmluZ2lmeShDKSl9Y2F0Y2goZSl7fX07CmNvbnN0IEZJRUxEUz1bCiBbJ21vZGUnLCfqsoDstpwg67Cp7IudJywnc2VsJyxbWydjb2xvcicsJ+yDiSDtg4Dqsp8gKOywqeulmSDtjKjrk5wg7IOJKSddLFsnYnJpZ2h0Jywn67Cd7J2AIO2DgOqynyAo7Z2wIO2MqOuTnCknXSxbJ2RhcmsnLCfslrTrkZDsmrQg7YOA6rKfICjqsoDsnYAg7Yyo65OcKSddXV0sCiBbJ2h1ZScsJ+2DgOqynyDsg4nsg4EgSCcsJ251bScsJ8KwJywwLDM1OSwxXSxbJ2h1ZVRvbCcsJ+yDieyDgSDtl4jsmqntj60nLCdudW0nLCfCscKwJyw0LDYwLDFdLAogWydzTWluJywn7LWc7IaMIOyxhOuPhCcsJ251bScsJyUnLDAsMTAwLDFdLFsndk1pbicsJ+y1nOyGjCDrsJ3quLAnLCdudW0nLCclJywwLDEwMCwxXSwKIFsndGhyJywn67Cd6riwIOq4sOykgCAo7Z2wwrfqsoDsnYAg66qo65OcKScsJ251bScsJyUnLDUsOTUsMV0sCiBbJ21pbkFyZWEnLCfstZzshowg7YOA6rKfIO2BrOq4sCcsJ251bScsJyUg7ZmU66m0JywwLjAyLDMwLDAuMDFdLAogWydoeicsJ+u2hOyEnSDso7zquLAnLCdudW0nLCdIeicsMiwzMCwxXSxbJ2FscGhhJywn7LaU7KCBIO2Pie2ZnCAoMD3rgZQpJywnbnVtJywnJywwLDAuOSwwLjA1XSwKIFsnZm92Jywn66CM7KaIIOyImO2PiSDtmZTqsIEnLCdzZWwnLFtbJzY2Jywn6riw67O4IOugjOymiCA2NsKwJ10sWycxMjAnLCfqtJHqsIEg66CM7KaIIDEyMMKwJ10sWyc1MicsJ+unneybkCDsqr0gNTLCsCddXV0sCiBbJ3JvdCcsJ+2ZlOuptCDsnITsqr0gPSDquLDssrQgKOyYpOuluOyqveydgCA5MMKwIOyLnOqzhOuwqe2WpSknLCdzZWwnLFtbJzAnLCcrWCDrsKntlqUnXSxbJzkwJywnK1kg67Cp7ZalJ10sWycxODAnLCfiiJJYIOuwqe2WpSddLFsnMjcwJywn4oiSWSDrsKntlqUnXV1dLAogWyd0Z3RDbScsJ+2DgOqynyDsi6TsoJwg7KeA66aEJywnbnVtJywnY20nLDUsNTAwLDFdLAogWyd0b2xDbScsJ+ywqeyngCDtl4jsmqkg67CY6rK9JywnbnVtJywnY20nLDEsMzAwLDFdLFsndG9sRGVnJywn7ZeI7JqpIOqwgSAo6rOg64+EIOuqqOulvCDrlYwpJywnbnVtJywnwrAnLDAuNSwyMCwwLjVdLAogWydtYW5IJywn6rCA7KCVIOqzoOuPhCAo7IS87IScIOustO2aqCDsi5wpJywnbnVtJywnbScsMC4xLDEwMCwwLjFdLAogWydjYW1PZmYnLCfroIzspojqsIAg6riw7LK0IOykkeyLrOuztOuLpCDtmZTrqbQg7JyE7Kq97Jy866GcJywnbnVtJywnY20nLC0yMCwyMCwwLjVdLAogWydzaG93TWFzaycsJ+qygOy2nCDrp4jsiqTtgawg67O06riwJywnY2hrJ11dOwpmdW5jdGlvbiBidWlsZFNldHRpbmdzKCl7CiAkKCdzZXR0aW5ncycpLmlubmVySFRNTD1GSUVMRFMubWFwKChbaWQsbCx0LGEsYixjLGRdKT0+ewogIGxldCBjdGw7CiAgaWYodD09PSdzZWwnKWN0bD1gPHNlbGVjdCBpZD0iYy0ke2lkfSI+JHthLm1hcCgoW2ssbl0pPT5gPG9wdGlvbiB2YWx1ZT0iJHtrfSIke1N0cmluZyhDW2lkXSk9PT1rPycgc2VsZWN0ZWQnOicnfT4ke259PC9vcHRpb24+YCkuam9pbignJyl9PC9zZWxlY3Q+YDsKICBlbHNlIGlmKHQ9PT0nY2hrJyljdGw9YDxpbnB1dCB0eXBlPSJjaGVja2JveCIgaWQ9ImMtJHtpZH0iJHtDW2lkXT8nIGNoZWNrZWQnOicnfSBzdHlsZT0ianVzdGlmeS1zZWxmOmVuZCI+YDsKICBlbHNlIGN0bD1gPGlucHV0IHR5cGU9Im51bWJlciIgaWQ9ImMtJHtpZH0iIHZhbHVlPSIke0NbaWRdfSIgbWluPSIke2J9IiBtYXg9IiR7Y30iIHN0ZXA9IiR7ZH0iIGlucHV0bW9kZT0iZGVjaW1hbCI+YDsKICByZXR1cm4gYDxkaXYgY2xhc3M9ImYiPjxsYWJlbCBmb3I9ImMtJHtpZH0iPiR7bH0ke3Q9PT0nbnVtJyYmYT9gIDxzcGFuIGNsYXNzPSJ1Ij4ke2F9PC9zcGFuPmA6Jyd9PC9sYWJlbD4ke2N0bH08L2Rpdj5gfSkuam9pbignJykrCiAgYDxkaXYgY2xhc3M9ImYiPjxsYWJlbD7tmITsnqwg7YOA6rKfIOyDiTwvbGFiZWw+PGRpdiBjbGFzcz0ic3dhdGNoIiBpZD0ic3ciPjwvZGl2PjwvZGl2PmA7CiBwYWludFN3YXRjaCgpOwp9CmZ1bmN0aW9uIHBhaW50U3dhdGNoKCl7Y29uc3Qgcz0kKCdzdycpO2lmKHMpcy5zdHlsZS5iYWNrZ3JvdW5kPWBoc2woJHtDLmh1ZX0gODUlIDUwJSlgfQpkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKCdpbnB1dCcsZT0+e2NvbnN0IGVsPWUudGFyZ2V0O2lmKCFlbC5pZC5zdGFydHNXaXRoKCdjLScpKXJldHVybjtjb25zdCBpZD1lbC5pZC5zbGljZSgyKTsKIENbaWRdPWVsLnR5cGU9PT0nY2hlY2tib3gnP2VsLmNoZWNrZWQ6ZWwudGFnTmFtZT09PSdTRUxFQ1QnPyhpc05hTigrZWwudmFsdWUpP2VsLnZhbHVlOitlbC52YWx1ZSk6cGFyc2VGbG9hdChlbC52YWx1ZSk7CiBpZihlbC50YWdOYW1lPT09J1NFTEVDVCcmJmlkPT09J21vZGUnKUMubW9kZT1lbC52YWx1ZTsKIHNhdmUoKTtwYWludFN3YXRjaCgpfSk7CmJ1aWxkU2V0dGluZ3MoKTsKCi8vIOKUgOKUgCDsg4Htg5wg4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSACmxldCBzcmM9J3NpbScscnVubmluZz1mYWxzZSxmcm96ZW49ZmFsc2UsdGVsPXtzdDon4oCUJyxkOi0xLHY6MCx2YmF0OjAsYWdlOkluZmluaXR5LHJlYzowLGZwczowfSx0ZWxTcmM9J+KAlCc7CmxldCB0cmFjaz1udWxsLGhpc3Q9W10sc2VyaWVzPVtdLHJvd3M9W10sbGFzdEFuPTAsZnBzQ250PTAsZnBzVD1wZXJmb3JtYW5jZS5ub3coKSxkaXNwRnBzPTAsbGFzdFN0PScnLGxhc3RGb3VuZD1udWxsLGxhc3RDZW50ZXJlZD1udWxsOwpjb25zdCBsb2c9KHQpPT57Y29uc3QgZD1kb2N1bWVudC5jcmVhdGVFbGVtZW50KCdkaXYnKTtkLnRleHRDb250ZW50PW5ldyBEYXRlKCkudG9UaW1lU3RyaW5nKCkuc2xpY2UoMCw4KSsnICAnK3Q7JCgnbG9nJykucHJlcGVuZChkKTt3aGlsZSgkKCdsb2cnKS5jaGlsZEVsZW1lbnRDb3VudD4yMDApJCgnbG9nJykubGFzdENoaWxkLnJlbW92ZSgpfTsKCi8vIOKUgOKUgCDsi5zrrqzroIjsnbTshZgg7JiB7IOBIOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgApjb25zdCB0ZXg9ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnY2FudmFzJyk7dGV4LndpZHRoPXRleC5oZWlnaHQ9MjA0ODsKe2NvbnN0IGc9dGV4LmdldENvbnRleHQoJzJkJyk7Zy5maWxsU3R5bGU9JyM2ZDY0NTgnO2cuZmlsbFJlY3QoMCwwLDIwNDgsMjA0OCk7bGV0IHM9Nztjb25zdCByPSgpPT4ocz0ocyoxNjgwNyklMjE0NzQ4MzY0NykvMjE0NzQ4MzY0NzsKIGZvcihsZXQgaT0wO2k8OTAwMDtpKyspe2NvbnN0IHg9cigpKjIwNDgseT1yKCkqMjA0OCxyYWQ9MStyKCkqNyxsPTM1K3IoKSozMDtnLmZpbGxTdHlsZT1gaHNsKDMwICR7OCtyKCkqMTJ9JSAke2x9JSlgO2cuYmVnaW5QYXRoKCk7Zy5hcmMoeCx5LHJhZCwwLDcpO2cuZmlsbCgpfQogZm9yKGxldCBpPTA7aTw2MDtpKyspe2NvbnN0IHg9cigpKjIwNDgseT1yKCkqMjA0OCxyYWQ9MTArcigpKjQwO2cuc3Ryb2tlU3R5bGU9J3JnYmEoMzAsMjUsMjAsLjM1KSc7Zy5saW5lV2lkdGg9MztnLmJlZ2luUGF0aCgpO2cuYXJjKHgseSxyYWQsMCw3KTtnLnN0cm9rZSgpfX0KY29uc3QgVEVYTT00MCxQWE09MjA0OC9URVhNOyAgLy8g7YWN7Iqk7LKYID0gNDAgbSDDlyA0MCBtCmNvbnN0IHNpbUN2PWRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2NhbnZhcycpO3NpbUN2LndpZHRoPVc7c2ltQ3YuaGVpZ2h0PUg7Y29uc3Qgc2N0eD1zaW1Ddi5nZXRDb250ZXh0KCcyZCcpOwpsZXQgc2ltPXt0MDpwZXJmb3JtYW5jZS5ub3coKX07CmZ1bmN0aW9uIHNpbUZyYW1lKCl7CiBjb25zdCB0PSgocGVyZm9ybWFuY2Uubm93KCktc2ltLnQwKS8xMDAwKSU2LjU7CiBjb25zdCBoPU1hdGgubWF4KDAuMTIsMTItTWF0aC5tYXgoMCx0LTAuOCkqMi40KTsKIGNvbnN0IGxhbmRlZD1oPD0wLjEyOwogY29uc3QgY2FtWD0wLjkqTWF0aC5zaW4odCowLjcpKzAuMzUqdCowLjI1LTAuNCwgY2FtWT0wLjUqTWF0aC5jb3ModCowLjkpLTAuMiswLjA2Kk1hdGguc2luKHQqNSk7CiBjb25zdCBoZj1NYXRoLnRhbihDLmZvdi8yL0RFRyksdnc9MipoKmhmLHZoPXZ3KkgvVzsKIHNjdHguZHJhd0ltYWdlKHRleCwoY2FtWC12dy8yK1RFWE0vMikqUFhNLChjYW1ZLXZoLzIrVEVYTS8yKSpQWE0sdncqUFhNLHZoKlBYTSwwLDAsVyxIKTsKIGNvbnN0IHBwbT1XL3Z3LHR4PSgwLWNhbVgpKnBwbStXLzIsdHk9KDAtY2FtWSkqcHBtK0gvMixSPUMudGd0Q20vMjAwKnBwbTsKIHNjdHguZmlsbFN0eWxlPScjZTgyMzNmJztzY3R4LmJlZ2luUGF0aCgpO3NjdHguYXJjKHR4LHR5LFIsMCw3KTtzY3R4LmZpbGwoKTsKIHNjdHguc3Ryb2tlU3R5bGU9JyNmZmYnO3NjdHgubGluZVdpZHRoPU1hdGgubWF4KDEsUiowLjEyKTtzY3R4LmJlZ2luUGF0aCgpO3NjdHguYXJjKHR4LHR5LFIqMC42MiwwLDcpO3NjdHguc3Ryb2tlKCk7CiBzY3R4LmZpbGxTdHlsZT0ncmdiYSgwLDAsMCwuMDgpJztzY3R4LmZpbGxSZWN0KDAsMCxXLEgpOwogY29uc3QgZD1oPDI/aCoxMDA6LTE7CiB0ZWw9e3N0OmxhbmRlZD8nTEFOREVEJzp0PDAuOD8nQVJNRUQnOmg8MS41PydERVBMT1lJTkcnOidERVNDRU5UJyxkLHY6bGFuZGVkfHx0PDAuOD8wOjIuNCx2YmF0Ojc2NTAsYWdlOjAscmVjOjEsZnBzOjEyfTt0ZWxTcmM9J+yLnOuurOugiOydtOyFmCc7CiByZXR1cm4gc2ltQ3Y7Cn0KCi8vIOKUgOKUgCDsnoXroKUg7IaM7IqkIOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgApjb25zdCBpbWc9JCgnbGl2ZUltZycpLHZpZD0kKCd2aWQnKTsKbGV0IG1qPXtidWY6bnVsbCxmcmFtZXM6W10saWR4OltdLGk6MCxwbGF5aW5nOmZhbHNlLGJtcDpudWxsLHQ6MCxmcHM6MTIsbG9hZGluZzpmYWxzZX07CmZ1bmN0aW9uIG5vdGUodCl7JCgnbm90ZScpLmlubmVySFRNTD10P2A8ZGl2IGNsYXNzPSJtc2ciPiR7dH08L2Rpdj5gOicnfQpmdW5jdGlvbiBzZXRTcmModil7c3JjPXY7JCgnc3JjJykudmFsdWU9djsKICQoJ2xpdmVCYXInKS5jbGFzc0xpc3QudG9nZ2xlKCdoaWRlJyx2IT09J2xpdmUnJiZ2IT09J3NpbScpOyQoJ2ZpbGVCYXInKS5jbGFzc0xpc3QudG9nZ2xlKCdoaWRlJyx2PT09J2xpdmUnfHx2PT09J3NpbScpOwogJCgnaXAnKS5jbGFzc0xpc3QudG9nZ2xlKCdoaWRlJyx2IT09J2xpdmUnKTtub3RlKCcnKX0KJCgnc3JjJykub25jaGFuZ2U9ZT0+e3N0b3AoKTtzZXRTcmMoZS50YXJnZXQudmFsdWUpfTsKZnVuY3Rpb24gc3RvcCgpe3J1bm5pbmc9ZmFsc2U7aW1nLnJlbW92ZUF0dHJpYnV0ZSgnc3JjJyk7dmlkLnBhdXNlKCk7bWoucGxheWluZz1mYWxzZTskKCdwbGF5JykudGV4dENvbnRlbnQ9J+yerOyDnSd9CiQoJ2dvJykub25jbGljaz0oKT0+ewogdHJhY2s9bnVsbDtoaXN0PVtdO3Nlcmllcz1bXTsKIGlmKHNyYz09PSdsaXZlJyl7CiAgaWYobG9jYXRpb24ucHJvdG9jb2w9PT0naHR0cHM6Jyl7bm90ZSgn7J20IO2OmOydtOyngOuKlCBodHRwcyDroZwg7Je066CkIOyeiOyWtOyEnCDruIzrnbzsmrDsoIDqsIAgaHR0cCDsubTrqZTrnbwoMTkyLjE2OC40LjEpIOyXsOqysOydhCDrp4nsirXri4jri6QuIDxiPkVTUDMyLUNBTSDsl5Ag7Jis66awIEdDUzwvYj4oV2ktRmkg7KCR7IaNIO2bhCBodHRwOi8vMTkyLjE2OC40LjEpIOuhnCDsl7TqsbDrgpgsIOydtCBIVE1MIO2MjOydvOydhCDquLDquLDsl5Ag7KCA7J6l7ZW0IO2MjOydvOuhnCDsl6zshLjsmpQuIOyngOq4iOydgCDsi5zrrqzroIjsnbTshZjCt+q4sOuhnSDsnqzsg53rp4wg65Cp64uI64ukLicpO30KICBpbWcuY3Jvc3NPcmlnaW49J2Fub255bW91cyc7aW1nLm9uZXJyb3I9KCk9Pm5vdGUoYOy5tOuplOudvCDsiqTtirjrprwoaHR0cDovLyR7ZXNjKCQoJ2lwJykudmFsdWUpfTo4MS9zdHJlYW0p7JeQIOyXsOqysO2VoCDsiJgg7JeG7Iq164uI64ukLiDtnLTrjIDtj7DCt+uFuO2KuOu2geydtCDsubTrqZTrnbwgV2ktRmkg7JeQIOygkeyGjeuPvCDsnojripTsp4Ag7ZmV7J247ZWY7IS47JqULmApOwogIGltZy5vbmxvYWQ9KCk9Pm5vdGUoJycpOwogIGltZy5zcmM9YGh0dHA6Ly8keyQoJ2lwJykudmFsdWUudHJpbSgpfTo4MS9zdHJlYW0/dD0ke0RhdGUubm93KCl9YDtsb2coJ+yLpOyLnOqwhCDsiqTtirjrprwg7Jew6rKwIOyLnOuPhCcpOwogfSBlbHNlIGlmKHNyYz09PSd2aWRlbycpe2lmKCF2aWQuc3JjKXtub3RlKCfrqLzsoIAg64+Z7JiB7IOBIO2MjOydvOydhCDqs6DrpbTshLjsmpQuJyk7cmV0dXJufXZpZC5wbGF5KCk7fQogZWxzZSBpZihzcmM9PT0nbWpwZWcnKXtpZighbWouZnJhbWVzLmxlbmd0aCl7bm90ZSgn66i87KCAIFNEIOy5tOuTnOydmCB2aWRlby5tanBlZyDtjIzsnbzsnYQg6rOg66W07IS47JqUIChpbmRleC5jc3Yg64+EIOqzoOultOuptCDqs6Drj4TCt+yDge2DnOqwgCDtlajqu5gg64KY7Ji164uI64ukKS4nKTtyZXR1cm59bWoucGxheWluZz10cnVlOyQoJ3BsYXknKS50ZXh0Q29udGVudD0n7J287Iuc7KCV7KeAJ30KIGVsc2Uge3NpbS50MD1wZXJmb3JtYW5jZS5ub3coKTtsb2coJ+yLnOuurOugiOydtOyFmCDsi5zsnpEg4oCUIDEyIG0g7JeQ7IScIO2VmOqwlSwg67CU656M7JeQIO2dlOuTpOumvCcpO30KIHJ1bm5pbmc9dHJ1ZTsKfTsKY29uc3QgZXNjPXM9PlN0cmluZyhzKS5yZXBsYWNlKC9bJjw+IiddL2csYz0+KHsnJic6JyZhbXA7JywnPCc6JyZsdDsnLCc+JzonJmd0OycsJyInOicmcXVvdDsnLCInIjonJiMzOTsnfVtjXSkpOwokKCdmVmlkJykub25jaGFuZ2U9YXN5bmMgZT0+e2NvbnN0IGY9ZS50YXJnZXQuZmlsZXNbMF07aWYoIWYpcmV0dXJuOwogaWYoL1wubWpwZT9nJC9pLnRlc3QoZi5uYW1lKXx8Zi50eXBlPT09J2ltYWdlL2pwZWcnfHxzcmM9PT0nbWpwZWcnJiYhL3ZpZGVvLy50ZXN0KGYudHlwZSkpewogIHNldFNyYygnbWpwZWcnKTttai5sb2FkaW5nPXRydWU7bm90ZSgn6riw66GdIO2MjOydvCDsnb3ripQg7KSR4oCmJyk7CiAgY29uc3QgYnVmPW5ldyBVaW50OEFycmF5KGF3YWl0IGYuYXJyYXlCdWZmZXIoKSk7bWouYnVmPWJ1Zjttai5mcmFtZXM9W107CiAgZm9yKGxldCBpPTA7aTxidWYubGVuZ3RoLTE7aSsrKXtpZihidWZbaV09PT0weEZGJiZidWZbaSsxXT09PTB4RDgpe2xldCBqPWkrMjt3aGlsZShqPGJ1Zi5sZW5ndGgtMSYmIShidWZbal09PT0weEZGJiZidWZbaisxXT09PTB4RDkpKWorKzttai5mcmFtZXMucHVzaChbaSxqKzJdKTtpPWorMX19CiAgbWouaT0wOyQoJ3NlZWsnKS5tYXg9TWF0aC5tYXgoMCxtai5mcmFtZXMubGVuZ3RoLTEpO21qLmxvYWRpbmc9ZmFsc2U7bm90ZSgnJyk7bG9nKGDquLDroZ0g7YyM7J28ICR7Zi5uYW1lfTogJHttai5mcmFtZXMubGVuZ3RofSDtlITroIjsnoRgKTthd2FpdCBzaG93TWooMCk7CiB9IGVsc2Uge3NldFNyYygndmlkZW8nKTt2aWQuc3JjPVVSTC5jcmVhdGVPYmplY3RVUkwoZik7dmlkLm9ubG9hZGVkbWV0YWRhdGE9KCk9PnskKCdzZWVrJykubWF4PU1hdGguZmxvb3IodmlkLmR1cmF0aW9uKjEwKX07bG9nKCfrj5nsmIHsg4EgJytmLm5hbWUpfQp9OwokKCdmSWR4Jykub25jaGFuZ2U9YXN5bmMgZT0+e2NvbnN0IGY9ZS50YXJnZXQuZmlsZXNbMF07aWYoIWYpcmV0dXJuO2NvbnN0IHQ9YXdhaXQgZi50ZXh0KCk7CiBtai5pZHg9dC5zcGxpdCgvXHI/XG4vKS5zbGljZSgxKS5maWx0ZXIoQm9vbGVhbikubWFwKGw9Pntjb25zdCBhPWwuc3BsaXQoJywnKTtyZXR1cm57dDorYVsxXSxzdDphWzRdLGQ6K2FbNV0sdjorYVs2XSx2YmF0OithWzddfX0pOwogbG9nKGBpbmRleC5jc3YgJHttai5pZHgubGVuZ3RofSDspIQg4oCUIO2UhOugiOyehOuzhCDqs6Drj4TCt+yDge2DnCDsl7DqsrBgKX07CmFzeW5jIGZ1bmN0aW9uIHNob3dNaihpKXtpZighbWouZnJhbWVzLmxlbmd0aClyZXR1cm47aT1NYXRoLm1heCgwLE1hdGgubWluKG1qLmZyYW1lcy5sZW5ndGgtMSxpKSk7bWouaT1pOwogY29uc3QgW2EsYl09bWouZnJhbWVzW2ldO3RyeXtjb25zdCBibT1hd2FpdCBjcmVhdGVJbWFnZUJpdG1hcChuZXcgQmxvYihbbWouYnVmLnN1YmFycmF5KGEsYildLHt0eXBlOidpbWFnZS9qcGVnJ30pKTtpZihtai5ibXApbWouYm1wLmNsb3NlJiZtai5ibXAuY2xvc2UoKTttai5ibXA9Ym19Y2F0Y2goZSl7fQogJCgnc2VlaycpLnZhbHVlPWk7Y29uc3Qgcj1tai5pZHhbaV07JCgnc2Vla1R4dCcpLnRleHRDb250ZW50PWAke2krMX0gLyAke21qLmZyYW1lcy5sZW5ndGh9JHtyP2AgICR7KHIudC8xMDAwKS50b0ZpeGVkKDIpfSBzYDonJ31gOwogaWYocil7dGVsPXtzdDpyLnN0LGQ6ci5kLHY6ci52LHZiYXQ6ci52YmF0LGFnZTowLHJlYzowLGZwczowfTt0ZWxTcmM9J2luZGV4LmNzdid9ZWxzZSB0ZWxTcmM9J+yXhuydjCc7fQokKCdzZWVrJykub25pbnB1dD1lPT57aWYoc3JjPT09J21qcGVnJylzaG93TWooK2UudGFyZ2V0LnZhbHVlKTtlbHNlIGlmKHNyYz09PSd2aWRlbycpdmlkLmN1cnJlbnRUaW1lPWUudGFyZ2V0LnZhbHVlLzEwfTsKJCgncGxheScpLm9uY2xpY2s9KCk9PntydW5uaW5nPXRydWU7aWYoc3JjPT09J21qcGVnJyl7bWoucGxheWluZz0hbWoucGxheWluZzskKCdwbGF5JykudGV4dENvbnRlbnQ9bWoucGxheWluZz8n7J287Iuc7KCV7KeAJzon7J6s7IOdJ31lbHNlIGlmKHNyYz09PSd2aWRlbycpe3ZpZC5wYXVzZWQ/dmlkLnBsYXkoKTp2aWQucGF1c2UoKTskKCdwbGF5JykudGV4dENvbnRlbnQ9dmlkLnBhdXNlZD8n7J6s7IOdJzon7J287Iuc7KCV7KeAJ319OwokKCdmcmVlemUnKS5vbmNsaWNrPSgpPT57ZnJvemVuPSFmcm96ZW47JCgnZnJlZXplJykudGV4dENvbnRlbnQ9ZnJvemVuPyfqs4Tsho0nOifsnbzsi5zsoJXsp4AnfTsKZG9jdW1lbnQucXVlcnlTZWxlY3RvckFsbCgnW2RhdGEtY21kXScpLmZvckVhY2goYj0+Yi5vbmNsaWNrPSgpPT57aWYoc3JjIT09J2xpdmUnKXtsb2coJ+uqheugueydgCDsi6Tsi5zqsIQg7Jew6rKw7JeQ7ISc66eMIOuztOuDheuLiOuLpCcpO3JldHVybn0KIGZldGNoKGBodHRwOi8vJHskKCdpcCcpLnZhbHVlLnRyaW0oKX0vJHtiLmRhdGFzZXQuY21kfWApLnRoZW4ocj0+ci50ZXh0KCkpLnRoZW4odD0+bG9nKCfsubTrqZTrnbw6ICcrdCkpLmNhdGNoKCgpPT5sb2coJ+uqheuguSDsoITshqEg7Iuk7YyoJykpfSk7CgovLyDthZTroIjrqZTtirjrpqwg7Y+066eBCnNldEludGVydmFsKCgpPT57aWYoc3JjIT09J2xpdmUnfHwhcnVubmluZylyZXR1cm47CiBmZXRjaChgaHR0cDovLyR7JCgnaXAnKS52YWx1ZS50cmltKCl9L3N0YXR1c2Ase2NhY2hlOiduby1zdG9yZSd9KS50aGVuKHI9PnIuanNvbigpKS50aGVuKGo9PnsKICB0ZWw9e3N0Omouc3RhdGUsZDpqLmRpc3QsdjpqLnYsdmJhdDpqLnZiYXQsYWdlOmoubGlua19hZ2VfbXMscmVjOmoucmVjLGZwczpqLmZwcyxzZDpqLnNkLGZsaWdodDpqLmZsaWdodH07dGVsU3JjPSdFU1AzMiAvc3RhdHVzJzsKIH0pLmNhdGNoKCgpPT57dGVsLmFnZT1JbmZpbml0eX0pfSw0MDApOwoKLy8g4pSA4pSAIOyYgeyDgSDrtoTshJ0g4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSACmZ1bmN0aW9uIHJnYjJoc3YocixnLGIpe2NvbnN0IG14PU1hdGgubWF4KHIsZyxiKSxtbj1NYXRoLm1pbihyLGcsYiksZD1teC1tbjtsZXQgaD0wOwogaWYoZCl7aWYobXg9PT1yKWg9KChnLWIpL2QpJTY7ZWxzZSBpZihteD09PWcpaD0oYi1yKS9kKzI7ZWxzZSBoPShyLWcpL2QrNDtoKj02MDtpZihoPDApaCs9MzYwfQogcmV0dXJuIFtoLG14P2QvbXgqMTAwOjAsbXgvMi41NV19CmNvbnN0IG1hc2s9bmV3IFVpbnQ4QXJyYXkoQVcqQUgpLGxhYj1uZXcgSW50MzJBcnJheShBVypBSCksc3RhY2s9bmV3IEludDMyQXJyYXkoQVcqQUgpOwpmdW5jdGlvbiBhbmFseXplKCl7CiBjb25zdCBkPWFjdHguZ2V0SW1hZ2VEYXRhKDAsMCxBVyxBSCkuZGF0YTsKIGZvcihsZXQgaT0wLHA9MDtpPEFXKkFIO2krKyxwKz00KXsKICBjb25zdCBbaCxzLHZdPXJnYjJoc3YoZFtwXSxkW3ArMV0sZFtwKzJdKTtsZXQgbT0wOwogIGlmKEMubW9kZT09PSdjb2xvcicpe2NvbnN0IGRoPU1hdGguYWJzKCgoaC1DLmh1ZSs1NDApJTM2MCktMTgwKTttPWRoPD1DLmh1ZVRvbCYmcz49Qy5zTWluJiZ2Pj1DLnZNaW59CiAgZWxzZSBpZihDLm1vZGU9PT0nYnJpZ2h0JyltPXY+PUMudGhyJiZzPDM1O2Vsc2UgbT12PD0xMDAtQy50aHI7CiAgbWFza1tpXT1tPzE6MH0KIGxhYi5maWxsKDApO2xldCBiZXN0PW51bGwsbmw9MDsKIGNvbnN0IHByZWY9dHJhY2s/W3RyYWNrLngvVypBVyx0cmFjay55L0gqQUhdOm51bGw7CiBmb3IobGV0IGk9MDtpPEFXKkFIO2krKyl7aWYoIW1hc2tbaV18fGxhYltpXSljb250aW51ZTtubCsrO2xldCBzcD0wLG49MCxzeD0wLHN5PTAsc3h4PTAsc3l5PTAsc3h5PTAseDA9QVcseDE9MCx5MD1BSCx5MT0wOwogIHN0YWNrW3NwKytdPWk7bGFiW2ldPW5sOwogIHdoaWxlKHNwKXtjb25zdCBrPXN0YWNrWy0tc3BdLHg9ayVBVyx5PShrL0FXKXwwO24rKztzeCs9eDtzeSs9eTtzeHgrPXgqeDtzeXkrPXkqeTtzeHkrPXgqeTtpZih4PHgwKXgwPXg7aWYoeD54MSl4MT14O2lmKHk8eTApeTA9eTtpZih5PnkxKXkxPXk7CiAgIGlmKHg+MCYmbWFza1trLTFdJiYhbGFiW2stMV0pe2xhYltrLTFdPW5sO3N0YWNrW3NwKytdPWstMX1pZih4PEFXLTEmJm1hc2tbaysxXSYmIWxhYltrKzFdKXtsYWJbaysxXT1ubDtzdGFja1tzcCsrXT1rKzF9CiAgIGlmKHk+MCYmbWFza1trLUFXXSYmIWxhYltrLUFXXSl7bGFiW2stQVddPW5sO3N0YWNrW3NwKytdPWstQVd9aWYoeTxBSC0xJiZtYXNrW2srQVddJiYhbGFiW2srQVddKXtsYWJbaytBV109bmw7c3RhY2tbc3ArK109aytBV319CiAgaWYobjxBVypBSCpDLm1pbkFyZWEvMTAwKWNvbnRpbnVlOwogIGNvbnN0IGN4PXN4L24sY3k9c3kvbixidz14MS14MCsxLGJoPXkxLXkwKzEsZmlsbD1uLyhidypiaCksYXNwZWN0PU1hdGgubWluKGJ3LGJoKS9NYXRoLm1heChidyxiaCk7CiAgbGV0IHNjb3JlPW4qKDAuNStmaWxsKSooMC41K2FzcGVjdCk7CiAgaWYocHJlZil7Y29uc3QgZGQ9TWF0aC5oeXBvdChjeC1wcmVmWzBdLGN5LXByZWZbMV0pL0FXO3Njb3JlKj0xLygxK2RkKjYpfQogIGlmKCFiZXN0fHxzY29yZT5iZXN0LnNjb3JlKWJlc3Q9e3Njb3JlLG4sY3gsY3kseDAseDEseTAseTEsZmlsbCxhc3BlY3QsbGFiZWw6bmx9fQogaWYoQy5zaG93TWFzayl7Y29uc3QgaWQ9YWN0eC5jcmVhdGVJbWFnZURhdGEoQVcsQUgpO2ZvcihsZXQgaT0wO2k8QVcqQUg7aSsrKXtjb25zdCBvbj1tYXNrW2ldLHNlbD1iZXN0JiZsYWJbaV09PT1iZXN0LmxhYmVsO2lkLmRhdGFbaSo0XT1zZWw/MjU1Om9uPzEyMDowO2lkLmRhdGFbaSo0KzFdPXNlbD83OTpvbj8xMjA6MDtpZC5kYXRhW2kqNCsyXT1zZWw/MjE2Om9uPzEyMDowO2lkLmRhdGFbaSo0KzNdPW9uPzE1MDowfWFjdHgucHV0SW1hZ2VEYXRhKGlkLDAsMCl9CiBpZighYmVzdClyZXR1cm4gbnVsbDsKIGNvbnN0IHN4az1XL0FXLHN5az1IL0FIOwogY29uc3QgY29uZj1NYXRoLm1pbigxLCgwLjQrYmVzdC5maWxsKjAuNikqKDAuNStiZXN0LmFzcGVjdCowLjUpKk1hdGgubWluKDEsYmVzdC5uLzQwKSk7CiByZXR1cm4ge3g6KGJlc3QuY3grMC41KSpzeGsseTooYmVzdC5jeSswLjUpKnN5ayxieDpiZXN0LngwKnN4ayxieTpiZXN0LnkwKnN5ayxidzooYmVzdC54MS1iZXN0LngwKzEpKnN4ayxiaDooYmVzdC55MS1iZXN0LnkwKzEpKnN5aywKICBkaWFtOjIqTWF0aC5zcXJ0KGJlc3Qubi9NYXRoLlBJKSpzeGssY29uZixhcmVhUGN0OmJlc3Qubi8oQVcqQUgpKjEwMH07Cn0KCi8vIOKUgOKUgCBHTkMg6rOE7IKwIOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgOKUgApsZXQgRz17fTsKZnVuY3Rpb24gZ25jKGRldCxub3cpewogY29uc3QgaGY9TWF0aC50YW4oQy5mb3YvMi9ERUcpLHZmPWhmKkgvVzsKIGNvbnN0IHNlbkg9dGVsLmQ+MD90ZWwuZC8xMDA6TmFOOwogbGV0IHZpc0g9TmFOOwogaWYoZGV0KXtjb25zdCBhbmc9ZGV0LmRpYW0vVyoyKmhmO3Zpc0g9KEMudGd0Q20vMTAwKS9hbmd9CiBjb25zdCBoPU51bWJlci5pc0Zpbml0ZShzZW5IKT9zZW5IOk51bWJlci5pc0Zpbml0ZSh2aXNIKT92aXNIOkMubWFuSCxoU3JjPU51bWJlci5pc0Zpbml0ZShzZW5IKT8n7LSI7J2M7YyMJzpOdW1iZXIuaXNGaW5pdGUodmlzSCk/J+yYgeyDgSjtg4Dqsp8g7YGs6riwKSc6J+qwgOygleqwkic7CiBjb25zdCBnPXtmb3VuZDohIWRldCxoLGhTcmMsc2VuSCx2aXNILGNvbmY6ZGV0P2RldC5jb25mOjB9OwogLy8g7ZeI7JqpIOuwmOqyvSAocHgpCiBjb25zdCB0b2xBbmc9TnVtYmVyLmlzRmluaXRlKGgpJiZoPjA/TWF0aC5hdGFuKEMudG9sQ20vMTAwL2gpOkMudG9sRGVnL0RFRzsKIGcudG9sUHg9TWF0aC50YW4odG9sQW5nKS9oZiooVy8yKTtnLnRvbERlZ05vdz10b2xBbmcqREVHOwogLy8g7Lm066mU6528IOykkeyLrCDrs7TsoJUgOiDroIzspojqsIAg6riw7LK0IOykkeyLrOyXkOyEnCDrlqjslrTsp4Qg66eM7YG8IOyYiOyDgSDssKnsp4DsoJAg7J2064+ZCiBjb25zdCBvZmZQeD1DLmNhbU9mZi8xMDAvaC9oZiooVy8yKTtnLmN4PVcvMjtnLmN5PUgvMisoTnVtYmVyLmlzRmluaXRlKG9mZlB4KT9vZmZQeDowKTsKIGlmKGRldCl7CiAgaWYoIXRyYWNrKXRyYWNrPXt4OmRldC54LHk6ZGV0Lnl9O2Vsc2V7Y29uc3QgYT1DLmFscGhhO3RyYWNrLng9YSp0cmFjay54KygxLWEpKmRldC54O3RyYWNrLnk9YSp0cmFjay55KygxLWEpKmRldC55fQogIGhpc3QucHVzaCh7dDpub3cseDpkZXQueCx5OmRldC55LGh9KTt3aGlsZShoaXN0Lmxlbmd0aCYmbm93LWhpc3RbMF0udD4xNTAwKWhpc3Quc2hpZnQoKTsKICBjb25zdCBkeD10cmFjay54LWcuY3gsZHk9dHJhY2sueS1nLmN5OwogIGcuZHg9ZHg7Zy5keT1keTtnLmVQeD1NYXRoLmh5cG90KGR4LGR5KTsKICBnLmF4PU1hdGguYXRhbihkeC8oVy8yKSpoZikqREVHO2cuYXk9TWF0aC5hdGFuKGR5LyhILzIpKnZmKSpERUc7Zy5lRGVnPU1hdGguaHlwb3QoZy5heCxnLmF5KTsKICAvLyDtmZTrqbQg4oaSIOyngOuptCAoY20pLiDtmZTrqbQg7Jik66W47Kq9PSt1LCDsnITsqr09K3YKICBjb25zdCB1PWgqTWF0aC50YW4oZy5heC9ERUcpKjEwMCx2PS1oKk1hdGgudGFuKGcuYXkvREVHKSoxMDA7CiAgY29uc3Qgcj0oK0Mucm90KS9ERUc7IC8vIO2ZlOuptCDsnITsqr0gPSDquLDssrQgcm90IOuwqe2WpQogIC8vIOq4sOyytCBYLFkgOiDsnITsqr0odikg7J20IHJvdCDrsKntlqUKICBjb25zdCBieD12Kk1hdGguY29zKHIpK3UqTWF0aC5zaW4ociksYnk9dipNYXRoLnNpbihyKS11Kk1hdGguY29zKHIpOwogIGcudT11O2cudj12O2cuYng9Yng7Zy5ieT1ieTtnLmVDbT1NYXRoLmh5cG90KHUsdik7CiAgLy8gMs+DIOyYpOywqOuylOychCAocHgpIDog7LWc6re8IDEuNSBzIOy4oeyglSDtnanslrTsp5AgKyDrtoTshJ0g7ZW07IOB64+ECiAgLy8g7Z2p7Ja07KeQID0g7LWc6re8IOy4oeygleydhCDsp4HshKAo65Ox7IaNIOydtOuPmSnsnLzroZwg66ee7LaYIOuSpCDrgqjripQg7J6U7LCoIOKGkiDquLDssrTqsIAg7Z2Y65+s6rCA64qUIOybgOyngeyehOydgCDsmKTssKjroZwg7LmY7KeAIOyViuuKlOuLpAogIGNvbnN0IG49aGlzdC5sZW5ndGgsdG09aGlzdC5yZWR1Y2UoKGEscCk9PmErcC50LDApL24sbXg9aGlzdC5yZWR1Y2UoKGEscCk9PmErcC54LDApL24sbXk9aGlzdC5yZWR1Y2UoKGEscCk9PmErcC55LDApL247CiAgbGV0IHN0dD0wLHN0eD0wLHN0eT0wO2hpc3QuZm9yRWFjaChwPT57Y29uc3QgZD1wLnQtdG07c3R0Kz1kKmQ7c3R4Kz1kKihwLngtbXgpO3N0eSs9ZCoocC55LW15KX0pOwogIGNvbnN0IGt4PXN0dD9zdHgvc3R0OjAsa3k9c3R0P3N0eS9zdHQ6MDsKICBsZXQgc3h4PTAsc3l5PTAsc3h5PTA7aGlzdC5mb3JFYWNoKHA9Pntjb25zdCBkPXAudC10bSxyeD1wLngtbXgta3gqZCxyeT1wLnktbXkta3kqZDtzeHgrPXJ4KnJ4O3N5eSs9cnkqcnk7c3h5Kz1yeCpyeX0pOwogIGNvbnN0IHE9KFcvQVcpKioyLzEyO3N4eD1zeHgvTWF0aC5tYXgoMSxuLTIpK3E7c3l5PXN5eS9NYXRoLm1heCgxLG4tMikrcTtzeHkvPU1hdGgubWF4KDEsbi0yKTsKICBjb25zdCB0cj0oc3h4K3N5eSkvMixkdD1NYXRoLnNxcnQoTWF0aC5tYXgoMCwoKHN4eC1zeXkpLzIpKioyK3N4eSpzeHkpKTsKICBnLmVhPTIqTWF0aC5zcXJ0KHRyK2R0KTtnLmViPTIqTWF0aC5zcXJ0KE1hdGgubWF4KDAsdHItZHQpKTtnLmV0aD0wLjUqTWF0aC5hdGFuMigyKnN4eSxzeHgtc3l5KTsKICBnLnNpZ1B4PWcuZWE7Zy5zaWdDbT1nLmVhLyhXLzIpKmhmKmgqMTAwOwogIC8vIO2RnOulmCDsho3rj4QgKGNtL3MpIOKAlCDstZzqt7wg6riw66Gd7J2YIOyEoO2YlSDquLDsmrjquLAKICBpZihuPj00KXtjb25zdCB0MD1oaXN0WzBdLnQ7bGV0IHN0PTAsc3U9MCxzdj0wLHN0dD0wLHN0dT0wLHN0dj0wOwogICBoaXN0LmZvckVhY2gocD0+e2NvbnN0IHQ9KHAudC10MCkvMTAwMCx1dT1oKigocC54LWcuY3gpLyhXLzIpKmhmKSoxMDAsdnY9LWgqKChwLnktZy5jeSkvKEgvMikqdmYpKjEwMDtzdCs9dDtzdSs9dXU7c3YrPXZ2O3N0dCs9dCp0O3N0dSs9dCp1dTtzdHYrPXQqdnZ9KTsKICAgY29uc3QgZGVuPW4qc3R0LXN0KnN0O2cuZHU9ZGVuPyhuKnN0dS1zdCpzdSkvZGVuOjA7Zy5kdj1kZW4/KG4qc3R2LXN0KnN2KS9kZW46MH1lbHNle2cuZHU9MDtnLmR2PTB9CiAgY29uc3Qgdno9dGVsLnY+MC4zP3RlbC52Ok5hTjtnLnR0Zz1OdW1iZXIuaXNGaW5pdGUodnopP2gvdno6TmFOOwogIGcucHU9dSsoTnVtYmVyLmlzRmluaXRlKGcudHRnKT9nLmR1KmcudHRnOjApO2cucHY9disoTnVtYmVyLmlzRmluaXRlKGcudHRnKT9nLmR2KmcudHRnOjApO2cucENtPU1hdGguaHlwb3QoZy5wdSxnLnB2KTsKICBnLmNlbnRlcmVkPWcuZVB4PD1nLnRvbFB4O2cuc3VyZT1nLmVQeCtnLnNpZ1B4PD1nLnRvbFB4OwogfSBlbHNlIHt0cmFjaz1udWxsO2hpc3QubGVuZ3RoPTB9CiByZXR1cm4gZzsKfQoKLy8g4pSA4pSAIOq3uOumrOq4sCDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIAKZnVuY3Rpb24gaHVkKGcsZGV0KXsKIGNvbnN0IGM9Y3R4O2Muc2F2ZSgpO2MubGluZVdpZHRoPTI7Yy5mb250PSc2MDAgMTRweCBzeXN0ZW0tdWksIk1hbGd1biBHb3RoaWMiLHNhbnMtc2VyaWYnOwogLy8g7ZeI7JqpIOybkCArIOyLreyekOyEoAogY29uc3QgY29sPSFnLmZvdW5kPycjOWFhNmI2JzpnLnN1cmU/JyMzOGQyN2YnOmcuY2VudGVyZWQ/JyNmMGIxM2MnOicjZmY1ZDVkJzsKIGMuc3Ryb2tlU3R5bGU9J3JnYmEoMjU1LDI1NSwyNTUsLjU1KSc7Yy5iZWdpblBhdGgoKTtjLm1vdmVUbyhnLmN4LTI2LGcuY3kpO2MubGluZVRvKGcuY3gtOCxnLmN5KTtjLm1vdmVUbyhnLmN4KzgsZy5jeSk7Yy5saW5lVG8oZy5jeCsyNixnLmN5KTtjLm1vdmVUbyhnLmN4LGcuY3ktMjYpO2MubGluZVRvKGcuY3gsZy5jeS04KTtjLm1vdmVUbyhnLmN4LGcuY3krOCk7Yy5saW5lVG8oZy5jeCxnLmN5KzI2KTtjLnN0cm9rZSgpOwogYy5zZXRMaW5lRGFzaChbNyw2XSk7Yy5zdHJva2VTdHlsZT1jb2w7Yy5iZWdpblBhdGgoKTtjLmFyYyhnLmN4LGcuY3ksTWF0aC5tYXgoNCxNYXRoLm1pbihnLnRvbFB4LFcpKSwwLDcpO2Muc3Ryb2tlKCk7Yy5zZXRMaW5lRGFzaChbXSk7CiBjLmZpbGxTdHlsZT1jb2w7e2NvbnN0IHQ9YO2XiOyaqSDCsSR7Qy50b2xDbX0gY21gLHJ5PU1hdGgubWluKE1hdGgubWF4KDQsZy50b2xQeCksSCowLjQyKTtsYmwoYyx0LGcuY3gtYy5tZWFzdXJlVGV4dCh0KS53aWR0aC8yLE1hdGgubWluKEgtMjgsZy5jeStyeSsyMCkpfQogLy8g7ZmU6rCBIOuIiOq4iAogYy5zdHJva2VTdHlsZT0ncmdiYSgyNTUsMjU1LDI1NSwuMjUpJztjLmxpbmVXaWR0aD0xO2ZvcihsZXQgaz0tMztrPD0zO2srKyl7aWYoIWspY29udGludWU7Y29uc3QgeD1XLzIrTWF0aC50YW4oayoxMC9ERUcpL01hdGgudGFuKEMuZm92LzIvREVHKSpXLzI7aWYoeDwwfHx4PlcpY29udGludWU7Yy5iZWdpblBhdGgoKTtjLm1vdmVUbyh4LEgtMTQpO2MubGluZVRvKHgsSC00KTtjLnN0cm9rZSgpO2MuZmlsbFN0eWxlPSdyZ2JhKDI1NSwyNTUsMjU1LC41KSc7Yy5mb250PScxMXB4IHN5c3RlbS11aSc7Yy5maWxsVGV4dChrKjEwKyfCsCcseC04LEgtMTgpfQogaWYoZy5mb3VuZCYmZGV0KXsKICBjLmxpbmVXaWR0aD0yO2Muc3Ryb2tlU3R5bGU9JyNmZjRmZDgnO2Muc3Ryb2tlUmVjdChkZXQuYngsZGV0LmJ5LGRldC5idyxkZXQuYmgpOwogIC8vIOyYpOywqCDtg4Dsm5AgKDLPgykKICBjLnNhdmUoKTtjLnRyYW5zbGF0ZSh0cmFjay54LHRyYWNrLnkpO2Mucm90YXRlKGcuZXRoKTtjLmZpbGxTdHlsZT0ncmdiYSgyNTUsNzksMjE2LC4xNiknO2Muc3Ryb2tlU3R5bGU9J3JnYmEoMjU1LDc5LDIxNiwuOCknO2MuYmVnaW5QYXRoKCk7Yy5lbGxpcHNlKDAsMCxNYXRoLm1heCgyLGcuZWEpLE1hdGgubWF4KDIsZy5lYiksMCwwLDcpO2MuZmlsbCgpO2Muc3Ryb2tlKCk7Yy5yZXN0b3JlKCk7CiAgLy8g7YOA6rKfIOykkeyLrCArIOyYpOywqCDrsqHthLAKICBjLnN0cm9rZVN0eWxlPWNvbDtjLmxpbmVXaWR0aD0zO2MuYmVnaW5QYXRoKCk7Yy5tb3ZlVG8oZy5jeCxnLmN5KTtjLmxpbmVUbyh0cmFjay54LHRyYWNrLnkpO2Muc3Ryb2tlKCk7CiAgYy5maWxsU3R5bGU9JyNmZjRmZDgnO2MuYmVnaW5QYXRoKCk7Yy5hcmModHJhY2sueCx0cmFjay55LDUsMCw3KTtjLmZpbGwoKTsKICAvLyDsmIjsuKEg7LCp7KeA7KCQCiAgaWYoTnVtYmVyLmlzRmluaXRlKGcudHRnKSl7Y29uc3Qgaz0oVy8yKS8oTWF0aC50YW4oQy5mb3YvMi9ERUcpKmcuaCoxMDApO2NvbnN0IHB4PWcuY3grKGcucHUpKmsscHk9Zy5jeS0oZy5wdikqazsKICAgYy5zdHJva2VTdHlsZT0nIzViODJmZic7Yy5saW5lV2lkdGg9MjtjLmJlZ2luUGF0aCgpO2MubW92ZVRvKHB4LTcscHktNyk7Yy5saW5lVG8ocHgrNyxweSs3KTtjLm1vdmVUbyhweCs3LHB5LTcpO2MubGluZVRvKHB4LTcscHkrNyk7Yy5zdHJva2UoKTt9CiAgYy5maWxsU3R5bGU9JyNmZmYnO2MuZm9udD0nNjAwIDE0cHggc3lzdGVtLXVpLCJNYWxndW4gR290aGljIixzYW5zLXNlcmlmJzsKICBsYmwoYyxgVEdUICR7ZngoZy5lQ20sMCl9IGNtIMK3ICR7ZngoZy5lRGVnLDEpfcKwYCxNYXRoLm1pbihXLTE3MCxNYXRoLm1heCg2LGRldC5ieCkpLE1hdGgubWF4KDE4LGRldC5ieS04KSk7CiB9CiAvLyDsg4Hri6ggSFVECiBjLmZvbnQ9JzYwMCAxNHB4IHVpLW1vbm9zcGFjZSxDb25zb2xhcyxtb25vc3BhY2UnO2MuZmlsbFN0eWxlPScjZmZmJzsKIGxibChjLGAke3RlbC5zdHx8J+KAlCd9ICBBTFQgJHtmeChnLmgsMil9IG0gKCR7Zy5oU3JjfSkgIFYgJHtmeCh0ZWwudiwyKX0gbS9zYCw4LDIwKTsKIGlmKCFnLmZvdW5kKXtjLmZpbGxTdHlsZT0nI2ZmNWQ1ZCc7bGJsKGMsJ+2DgOqynyDsl4bsnYwg4oCUIOqygOy2nCDshKTsoJUg7ZmV7J24Jyw4LDQyKX0KIGMucmVzdG9yZSgpOwp9CmZ1bmN0aW9uIGxibChjLHQseCx5KXtjLnNhdmUoKTtjb25zdCB3PWMubWVhc3VyZVRleHQodCkud2lkdGg7Yy5maWxsU3R5bGU9J3JnYmEoMCwwLDAsLjYpJztjLmZpbGxSZWN0KHgtNCx5LTE1LHcrOCwyMCk7Yy5yZXN0b3JlKCk7Yy5maWxsVGV4dCh0LHgseSl9CgpmdW5jdGlvbiBwYW5lbHMoZyl7CiBjb25zdCBvaz10ZWwuYWdlPDEwMDA7CiBjb25zdCB2Yj10ZWwudmJhdD4zMDAwP3RlbC52YmF0LzEwMDA6TmFOOwogJCgna3ZOJykuaW5uZXJIVE1MPVsKICBbJ+yDge2DnCcsdGVsLnN0fHwn4oCUJ10sWyfqs6Drj4QnLGZ4KGcuaCwyKSsnIG0nXSxbJ+qzoOuPhCDstpzsspgnLGcuaFNyY10sCiAgWyfstIjsnYztjIwnLE51bWJlci5pc0Zpbml0ZShnLnNlbkgpP2Z4KGcuc2VuSCwyKSsnIG0nOifrspTsnIQg67CWJ10sWyfsmIHsg4Eg7LaU7KCVJyxmeChnLnZpc0gsMikrJyBtJ10sWyftlZjqsJXsho3rj4QnLGZ4KHRlbC52LDIpKycgbS9zJ10sCiAgWyfrsLDthLDrpqwnLGZ4KHZiLDIpKycgViddLFsn7JiB7IOBJyxmeChkaXNwRnBzLDEpKycgZnBzJ10sWyfthZTroIjrqZTtirjrpqwnLHRlbFNyY11dLm1hcCgoW2ssdl0pPT5gPGRpdj48c3Bhbj4ke2t9PC9zcGFuPjxiIGNsYXNzPSJudW0iPiR7dn08L2I+PC9kaXY+YCkuam9pbignJyk7CiBjb25zdCBkaXJUeHQ9KGEsYik9Pntjb25zdCBwPVtdO2lmKE1hdGguYWJzKGEpPj0xKXAucHVzaChgJHthPjA/JytYJzon4oiSWCd9ICR7ZngoTWF0aC5hYnMoYSksMCl9IGNtYCk7aWYoTWF0aC5hYnMoYik+PTEpcC5wdXNoKGAke2I+MD8nK1knOifiiJJZJ30gJHtmeChNYXRoLmFicyhiKSwwKX0gY21gKTtyZXR1cm4gcC5qb2luKCcsICcpfHwn7KSR7JWZJ307CiBpZihnLmZvdW5kKXsKICAkKCdrdkcnKS5pbm5lckhUTUw9W1sn7KSR7JWZIOyYpOywqCcsZngoZy5lQ20sMCkrJyBjbSddLFsn6rCB64+EIOyYpOywqCcsZngoZy5lRGVnLDIpKyfCsCddLFsn7ZS97IWAIOyYpOywqCcsZngoZy5lUHgsMCkrJyBweCddLAogICBbJ+yijOyasCAo7ZmU66m0KScsYCR7ZngoZy5heCwyKX3CsGBdLFsn7IOB7ZWYICjtmZTrqbQpJyxgJHtmeCgtZy5heSwyKX3CsGBdLFsnMs+DIOyYpOywqOuylOychCcsYMKxJHtmeChnLnNpZ0NtLDEpfSBjbWBdLAogICBbJ+q4sOyytCBYJyxmeChnLmJ4LDApKycgY20nXSxbJ+q4sOyytCBZJyxmeChnLmJ5LDApKycgY20nXSxbJ+yLoOuisOuPhCcsZngoZy5jb25mKjEwMCwwKSsnICUnXV0ubWFwKChbayx2XSk9PmA8ZGl2PjxzcGFuPiR7a308L3NwYW4+PGIgY2xhc3M9Im51bSI+JHt2fTwvYj48L2Rpdj5gKS5qb2luKCcnKTsKICAkKCdhZHZHJykudGV4dENvbnRlbnQ9YO2DgOqyn+ydgCDsmIjsg4Eg7LCp7KeA7KCQKO2ZlOuptCDspJHslZkp7JeQ7IScIOq4sOyytCDquLDspIAgJHtkaXJUeHQoZy5ieCxnLmJ5KX0g65ao7Ja07KC4IOyeiOyKteuLiOuLpC4g7ZeI7JqpIOuwmOqyvSAke0MudG9sQ219IGNtIOuKlCDtmITsnqwg6rOg64+E7JeQ7IScIMKxJHtmeChnLnRvbERlZ05vdywxKX3CsC5gOwogICQoJ2t2QycpLmlubmVySFRNTD1bWyftkZzrpZgg7IaN64+EJyxgJHtmeChNYXRoLmh5cG90KGcuZHUsZy5kdiksMSl9IGNtL3NgXSxbJ+ygkeyngOq5jOyngCcsTnVtYmVyLmlzRmluaXRlKGcudHRnKT9meChnLnR0ZywxKSsnIHMnOifigJQnXSxbJ+yYiOyDgSDssKnsp4Ag7Jik7LCoJyxOdW1iZXIuaXNGaW5pdGUoZy50dGcpP2Z4KGcucENtLDApKycgY20nOifigJQnXV0ubWFwKChbayx2XSk9PmA8ZGl2PjxzcGFuPiR7a308L3NwYW4+PGIgY2xhc3M9Im51bSI+JHt2fTwvYj48L2Rpdj5gKS5qb2luKCcnKTsKICBjb25zdCByPSgrQy5yb3QpL0RFRyxwYng9Zy5wdipNYXRoLmNvcyhyKStnLnB1Kk1hdGguc2luKHIpLHBieT1nLnB2Kk1hdGguc2luKHIpLWcucHUqTWF0aC5jb3Mocik7CiAgbGV0IGFkdjsKICBpZigvSURMRXxBUk18Qk9PVHzigJQvLnRlc3QodGVsLnN0fHwn4oCUJykpYWR2PWcuY2VudGVyZWQ/J+2IrO2VmCDsoIQg7KCV66CsIOyZhOujjCDigJQg7J20IOychOy5mOyXkOyEnCDtiKztlZjtlZjshLjsmpQuJzpg7Yis7ZWYIOyghCA6IOuTnOuhoCjtiKztlZgg7J6l7LmYKeydhCDquLDssrQgJHtkaXJUeHQoZy5ieCxnLmJ5KX0g7Kq97Jy866GcIOyYruqyqCDtg4Dqsp/snYQg7JuQIOyViOyXkCDrhKPsnLzshLjsmpQuYDsKICBlbHNlIGlmKC9MQU5ERUR8U0FGRS8udGVzdCh0ZWwuc3QpKWFkdj1nLmNlbnRlcmVkP2DssKnsp4Ag7ISx6rO1IOKAlCDtg4Dqsp8g7KSR7Ius7JeQ7IScICR7ZngoZy5lQ20sMCl9IGNtLmA6YOywqeyngCDigJQg7YOA6rKf7JeQ7IScICR7ZngoZy5lQ20sMCl9IGNtIOuyl+yWtOuCqC4g64uk7J2MIO2IrO2VmOuKlCDtiKztlZgg7KeA7KCQ7J2EIOq4sOyytCAke2RpclR4dChnLmJ4LGcuYnkpfSDrp4ztgbwg7Jiu6riw7IS47JqUICjqsJnsnYAg67CU656MIOyhsOqxtOydvCDrlYwpLmA7CiAgZWxzZSBhZHY9TnVtYmVyLmlzRmluaXRlKGcudHRnKT8oZy5wQ208PUMudG9sQ20/YO2VmOqwlSDspJEgOiDsnbTrjIDroZzrqbQg7ZeI7JqpIOuwmOqyvSDslYjsl5Ag7LCp7KeA7ZWgIOyYiOygleyeheuLiOuLpCAo7JiI7IOBICR7ZngoZy5wQ20sMCl9IGNtKS5gOmDtlZjqsJUg7KSRIDog7JiI7IOBIOywqeyngCDsmKTssKggJHtmeChnLnBDbSwwKX0gY20g4oCUIOygkeyngCDsiJzqsIQg7YOA6rKf7J2AIOq4sOyytCAke2RpclR4dChwYngscGJ5KX0g7JeQIOyeiOydhCDsmIjsoJXsnoXri4jri6QuIOywqeulmeyEoOydgCDsobDsooXrqbTsnbQg7JeG7Jy864uIIOuLpOydjCDtiKztlZjripQg7Yis7ZWYIOyngOygkOydhCDqt7gg67Cp7Zal7Jy866GcIOyYruq4sOyEuOyalC5gKTon7ZWY6rCVIOykkSA6IO2VmOqwleyGjeuPhCDsoJXrs7TqsIAg7JeG7Ja0IOywqeyngCDsmIjsuKHsnYQg7IOd65617ZWp64uI64ukLic7CiAgJCgnYWR2QycpLnRleHRDb250ZW50PWFkdjsKIH0gZWxzZSB7CiAgJCgna3ZHJykuaW5uZXJIVE1MPSc8ZGl2PjxzcGFuPu2DgOqynzwvc3Bhbj48Yj7rr7jqsoDstpw8L2I+PC9kaXY+JzskKCdrdkMnKS5pbm5lckhUTUw9Jyc7CiAgJCgnYWR2RycpLnRleHRDb250ZW50PSftg4Dqsp/snbQg67O07J207KeAIOyViuyKteuLiOuLpC4g7YOA6rKf7J2EIO2ZlOuptOyXkOyEnCDriIzrn6wg7IOJ7J2EIOyeoeqxsOuCmCDqsoDstpwg67Cp7IudwrfstZzshowg7YGs6riw66W8IOuwlOq+uOyEuOyalC4nOyQoJ2FkdkMnKS50ZXh0Q29udGVudD0n4oCUJzsKIH0KIGNvbnN0IHZkPSQoJ3ZlcmRpY3QnKTtsZXQgY2xzLHYsczsKIGlmKCFydW5uaW5nKXtjbHM9Jyc7dj0n64yA6riwJztzPSfsmIHsg4Eg7J6F66Cl7J2EIOqzoOultOqzoCDjgIzsl7DqsrAgLyDsi5zsnpHjgI3snYQg64iE66W07IS47JqUJ30KIGVsc2UgaWYoIWcuZm91bmQpe2Nscz0nYmFkJzt2PSftg4Dqsp8g7JeG7J2MJztzPSfqsoDstpwg7ISk7KCVIOuYkOuKlCDsubTrqZTrnbwg67Cp7ZalIO2ZleyduCd9CiBlbHNlIGlmKGcuc3VyZSl7Y2xzPSdvayc7dj0n7KSR7JWZIOygleugrCDinJMnO3M9YOyYpOywqCAke2Z4KGcuZUNtLDApfSBjbSArIDLPgyAke2Z4KGcuc2lnQ20sMCl9IGNtIOKJpCDtl4jsmqkgJHtDLnRvbENtfSBjbWB9CiBlbHNlIGlmKGcuY2VudGVyZWQpe2Nscz0nd2Fybic7dj0n7ZeI7Jqp7JuQIOyViCAo67aI7ZmV7IukKSc7cz1g7Jik7LCoICR7ZngoZy5lQ20sMCl9IGNtIOydtOyngOunjCAyz4Mg7Jik7LCo67KU7JyEICR7ZngoZy5zaWdDbSwwKX0gY20g6rCAIOybkCDrsJbsnLzroZwg64KY6rCQYH0KIGVsc2V7Y2xzPSdiYWQnO3Y9J+ykkeyVmSDrspfslrTrgqgnO3M9YOyYpOywqCAke2Z4KGcuZUNtLDApfSBjbSA+IO2XiOyaqSAke0MudG9sQ219IGNtYH0KIHZkLmNsYXNzTmFtZT0ndmVyZGljdCAnK2Nsczt2ZC5pbm5lckhUTUw9YDxkaXYgY2xhc3M9InYiPiR7dn08L2Rpdj48ZGl2IGNsYXNzPSJzIj4ke3N9PC9kaXY+YDsKIGNvbnN0IHBsPSQoJ3BMaW5rJyk7CiBpZihzcmM9PT0nbGl2ZScpe3BsLnRleHRDb250ZW50PW9rP2Drp4HtgawgJHtmeCh0ZWwuYWdlLDApfSBtc2A6J+unge2BrCDrgYrquYAnO3BsLmNsYXNzTmFtZT0ncGlsbCAnKyhvaz8odGVsLmFnZTwzMDA/J29rJzond2FybicpOidiYWQnKX0KIGVsc2V7cGwudGV4dENvbnRlbnQ9c3JjPT09J3NpbSc/J+yLnOuurOugiOydtOyFmCc6J+2MjOydvCDsnqzsg50nO3BsLmNsYXNzTmFtZT0ncGlsbCd9CiAkKCdwRnBzJykudGV4dENvbnRlbnQ9ZngoZGlzcEZwcywxKSsnIGZwcyc7CiAkKCdwUmVjJykudGV4dENvbnRlbnQ9dGVsLnJlYz9gUkVDIOKXjyAke3RlbC5mbGlnaHR8fCcnfWA6J1JFQyDil4snOyQoJ3BSZWMnKS5jbGFzc05hbWU9J3BpbGwgJysodGVsLnJlYz8nYmFkJzonJyk7CiAvLyDsnbTrsqTtirgKIGlmKHRlbC5zdCYmdGVsLnN0IT09bGFzdFN0KXtpZihsYXN0U3QpbG9nKGDsg4Htg5wgJHtsYXN0U3R9IOKGkiAke3RlbC5zdH1gKTtsYXN0U3Q9dGVsLnN0fQogaWYocnVubmluZyYmZy5mb3VuZCE9PWxhc3RGb3VuZCl7bG9nKGcuZm91bmQ/J+2DgOqynyDtj6zssKknOiftg4Dqsp8g64aT7LmoJyk7bGFzdEZvdW5kPWcuZm91bmR9CiBpZihnLmZvdW5kJiZnLnN1cmUhPT1sYXN0Q2VudGVyZWQpe2xvZyhnLnN1cmU/YOykkeyVmSDsoJXroKwgKOyYpOywqCAke2Z4KGcuZUNtLDApfSBjbSlgOifsoJXroKwg7J207YOIJyk7bGFzdENlbnRlcmVkPWcuc3VyZX0KfQoKZnVuY3Rpb24gZHJhd0NoYXJ0KCl7CiBjb25zdCBzPSQoJ2NoYXJ0Jyksdz1zLmNsaWVudFdpZHRoLGg9cy5jbGllbnRIZWlnaHQ7aWYoIXcpcmV0dXJuOwogY29uc3Qgbm93PXBlcmZvcm1hbmNlLm5vdygpLHB0cz1zZXJpZXMuZmlsdGVyKHA9Pm5vdy1wLnQ8MjAwMDApOwogY29uc3QgcGw9NDQscGI9MjIscHQ9MTgsaXc9dy1wbC04LGloPWgtcHQtcGI7CiBjb25zdCB5bWF4PU1hdGgubWF4KEMudG9sQ20qMiwuLi5wdHMubWFwKHA9PihwLmV8fDApKyhwLnN8fDApKSwxMCk7CiBjb25zdCBYPXQ9PnBsKygxLShub3ctdCkvMjAwMDApKml3LFk9dj0+cHQraWgtTWF0aC5taW4odix5bWF4KS95bWF4KmloOwogbGV0IGc9Jyc7Y29uc3Qgc3Q9eW1heD4yMDA/MTAwOnltYXg+ODA/MjA6eW1heD4zMD8xMDo1OwogZm9yKGxldCB2PTA7djw9eW1heDt2Kz1zdClnKz1gPGxpbmUgeDE9IiR7cGx9IiB4Mj0iJHt3LTh9IiB5MT0iJHtZKHYpfSIgeTI9IiR7WSh2KX0iIHN0cm9rZT0iIzJiMzU0MiIvPjx0ZXh0IHg9IiR7cGwtNn0iIHk9IiR7WSh2KSs0fSIgZmlsbD0iIzlhYTZiNiIgZm9udC1zaXplPSIxMSIgdGV4dC1hbmNob3I9ImVuZCI+JHt2fTwvdGV4dD5gOwogZys9YDx0ZXh0IHg9IiR7cGx9IiB5PSIxMSIgZmlsbD0iIzlhYTZiNiIgZm9udC1zaXplPSIxMSI+7Jik7LCoIGNtPC90ZXh0PmA7CiBpZih3PjQyMClmb3IobGV0IGs9MDtrPD0yMDtrKz01KWcrPWA8dGV4dCB4PSIke3BsKyhrLzIwKSppd30iIHk9IiR7aC02fSIgZmlsbD0iIzlhYTZiNiIgZm9udC1zaXplPSIxMSIgdGV4dC1hbmNob3I9Im1pZGRsZSI+JHtrLTIwfXM8L3RleHQ+YDsKIGcrPWA8bGluZSB4MT0iJHtwbH0iIHgyPSIke3ctOH0iIHkxPSIke1koQy50b2xDbSl9IiB5Mj0iJHtZKEMudG9sQ20pfSIgc3Ryb2tlPSIjMzhkMjdmIiBzdHJva2UtZGFzaGFycmF5PSI2IDUiLz5gOwogbGV0IHNlZz1bXSxiYW5kPVtdOwogY29uc3QgZmx1c2g9KCk9PntpZihzZWcubGVuZ3RoPjEpe2crPWA8cG9seWdvbiBwb2ludHM9IiR7YmFuZC5tYXAocD0+cFswXSkuY29uY2F0KGJhbmQubWFwKHA9PnBbMV0pLnJldmVyc2UoKSkuam9pbignICcpfSIgZmlsbD0iIzlhYTZiNiIgb3BhY2l0eT0iLjE4Ii8+YDtnKz1gPHBvbHlsaW5lIHBvaW50cz0iJHtzZWcuam9pbignICcpfSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNWI4MmZmIiBzdHJva2Utd2lkdGg9IjIiLz5gfXNlZz1bXTtiYW5kPVtdfTsKIHB0cy5mb3JFYWNoKHA9PntpZihwLmU9PW51bGwpe2ZsdXNoKCk7cmV0dXJufWNvbnN0IHg9WChwLnQpLnRvRml4ZWQoMSk7c2VnLnB1c2goYCR7eH0sJHtZKHAuZSkudG9GaXhlZCgxKX1gKTtiYW5kLnB1c2goW2Ake3h9LCR7WShwLmUrcC5zKS50b0ZpeGVkKDEpfWAsYCR7eH0sJHtZKE1hdGgubWF4KDAscC5lLXAucykpLnRvRml4ZWQoMSl9YF0pfSk7Zmx1c2goKTsKIHMuaW5uZXJIVE1MPWc7Cn0KY29uc3QgY2hSTz1uZXcgUmVzaXplT2JzZXJ2ZXIoZHJhd0NoYXJ0KTtjaFJPLm9ic2VydmUoJCgnY2hGaWcnKSk7CgovLyDtgbTrpq0gPSDsg4kg7J6h6riwCmN2LmFkZEV2ZW50TGlzdGVuZXIoJ2NsaWNrJyxlPT57Y29uc3Qgcj1jdi5nZXRCb3VuZGluZ0NsaWVudFJlY3QoKSx4PShlLmNsaWVudFgtci5sZWZ0KS9yLndpZHRoKkFXfDAseT0oZS5jbGllbnRZLXIudG9wKS9yLmhlaWdodCpBSHwwOwogY29uc3QgcD1hY3R4LmdldEltYWdlRGF0YShNYXRoLm1heCgwLHgtMSksTWF0aC5tYXgoMCx5LTEpLDMsMykuZGF0YTtsZXQgUj0wLEdjPTAsQj0wO2ZvcihsZXQgaT0wO2k8cC5sZW5ndGg7aSs9NCl7Uis9cFtpXTtHYys9cFtpKzFdO0IrPXBbaSsyXX0KIGNvbnN0IFtoLHMsdl09cmdiMmhzdihSLzksR2MvOSxCLzkpOwogaWYocz4yNSl7Qy5tb2RlPSdjb2xvcic7Qy5odWU9TWF0aC5yb3VuZChoKTtDLnNNaW49TWF0aC5tYXgoMjAsTWF0aC5yb3VuZChzKjAuNTUpKTtDLnZNaW49TWF0aC5tYXgoMTUsTWF0aC5yb3VuZCh2KjAuNSkpfQogZWxzZXtDLm1vZGU9dj41MD8nYnJpZ2h0JzonZGFyayc7Qy50aHI9dj41MD9NYXRoLnJvdW5kKHYqMC44NSk6TWF0aC5yb3VuZCgxMDAtdioxLjQpfQogdHJhY2s9bnVsbDtzYXZlKCk7YnVpbGRTZXR0aW5ncygpO2xvZyhg7YOA6rKfIOyDiSDsp4DsoJUgOiBIICR7TWF0aC5yb3VuZChoKX3CsCBTICR7TWF0aC5yb3VuZChzKX0gJSBWICR7TWF0aC5yb3VuZCh2KX0gJSDihpIgJHtDLm1vZGV9YCl9KTsKCi8vIENTVgpjb25zdCBDU1ZIPSd0X3Msc291cmNlLHN0YXRlLGFsdF9tLGFsdF9zcmMsZm91bmQsZHhfcHgsZHlfcHgsYXhfZGVnLGF5X2RlZyxlcnJfY20sc2lnbWEyX2NtLGJvZHlfeF9jbSxib2R5X3lfY20scHJlZF9jbSxjZW50ZXJlZCc7CmZ1bmN0aW9uIGNzdigpe3JldHVybiBDU1ZIKydcbicrcm93cy5tYXAocj0+ci5qb2luKCcsJykpLmpvaW4oJ1xuJyl9CiQoJ2NzdlNhdmUnKS5vbmNsaWNrPSgpPT57dHJ5e2NvbnN0IGE9ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnYScpO2EuaHJlZj1VUkwuY3JlYXRlT2JqZWN0VVJMKG5ldyBCbG9iKFtjc3YoKV0se3R5cGU6J3RleHQvY3N2J30pKTthLmRvd25sb2FkPWBlbGVkYV9nbmNfJHtuZXcgRGF0ZSgpLnRvSVNPU3RyaW5nKCkuc2xpY2UoMCwxOSkucmVwbGFjZSgvWzpUXS9nLCcnKX0uY3N2YDtkb2N1bWVudC5ib2R5LmFwcGVuZENoaWxkKGEpO2EuY2xpY2soKTthLnJlbW92ZSgpO2xvZyhgQ1NWIOyggOyepSAoJHtyb3dzLmxlbmd0aH0g7KSEKWApfWNhdGNoKGUpe2xvZygn7J20IO2ZlOuptOyXkOyEnOuKlCDsoIDsnqXsnbQg66eJ7ZiAIOyeiOyKteuLiOuLpCDigJQgQ1NWIOuzteyCrOulvCDsk7DshLjsmpQnKX19OwokKCdjc3ZDb3B5Jykub25jbGljaz0oKT0+e25hdmlnYXRvci5jbGlwYm9hcmQ/bmF2aWdhdG9yLmNsaXBib2FyZC53cml0ZVRleHQoY3N2KCkpLnRoZW4oKCk9PmxvZygnQ1NWIOuzteyCrOuQqCcpLCgpPT5sb2coJ+uzteyCrCDsi6TtjKgnKSk6bG9nKCfrs7Xsgqwg7Iuk7YyoJyl9OwokKCdjc3ZDbGVhcicpLm9uY2xpY2s9KCk9Pntyb3dzPVtdO3Nlcmllcz1bXTtsb2coJ+q4sOuhnSDsp4Dsm4AnKX07CgovLyDilIDilIAg66mU7J24IOujqO2UhCDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIDilIAKbGV0IG1pc3M9MCxsYXN0TWpUPTAsbGFzdEc9e2ZvdW5kOmZhbHNlLGN4OlcvMixjeTpILzIsdG9sUHg6NDAsaDpOYU4saFNyYzon4oCUJ30sbGFzdERldD1udWxsLHQwPXBlcmZvcm1hbmNlLm5vdygpOwpmdW5jdGlvbiBmcmFtZShub3cpewogcmVxdWVzdEFuaW1hdGlvbkZyYW1lKGZyYW1lKTsKIGxldCBzcmNFbD1udWxsOwogaWYocnVubmluZyYmIWZyb3plbil7CiAgaWYoc3JjPT09J3NpbScpc3JjRWw9c2ltRnJhbWUoKTsKICBlbHNlIGlmKHNyYz09PSdsaXZlJylzcmNFbD1pbWcuY29tcGxldGUmJmltZy5uYXR1cmFsV2lkdGg/aW1nOm51bGw7CiAgZWxzZSBpZihzcmM9PT0ndmlkZW8nKXNyY0VsPXZpZC5yZWFkeVN0YXRlPj0yP3ZpZDpudWxsOwogIGVsc2UgaWYoc3JjPT09J21qcGVnJyl7c3JjRWw9bWouYm1wO2lmKG1qLnBsYXlpbmcmJm5vdy1sYXN0TWpUPjEwMDAvMTIpe2xhc3RNalQ9bm93O2lmKG1qLmk8bWouZnJhbWVzLmxlbmd0aC0xKXNob3dNaihtai5pKzEpO2Vsc2V7bWoucGxheWluZz1mYWxzZTskKCdwbGF5JykudGV4dENvbnRlbnQ9J+yerOyDnSd9fX0KIH0KIGlmKHNyY0VsKXsKICB0cnl7Y3R4LmRyYXdJbWFnZShzcmNFbCwwLDAsVyxIKX1jYXRjaChlKXt9CiAgaWYobm93LWxhc3RBbj49MTAwMC9DLmh6KXtsYXN0QW49bm93O2Zwc0NudCsrOwogICB0cnl7YWN0eC5kcmF3SW1hZ2Uoc3JjRWwsMCwwLEFXLEFIKTtsZXQgZDA9YW5hbHl6ZSgpO2lmKGQwKXttaXNzPTA7bGFzdERldD1kMH1lbHNlIGlmKGxhc3REZXQmJisrbWlzczw9Myl7ZDA9bGFzdERldH1lbHNlIGxhc3REZXQ9bnVsbDtsYXN0Rz1nbmMoZDAsbm93KTtHPWxhc3RHOwogICAgY29uc3QgZz1sYXN0RztzZXJpZXMucHVzaCh7dDpub3csZTpnLmZvdW5kP2cuZUNtOm51bGwsczpnLmZvdW5kP2cuc2lnQ206MH0pO3doaWxlKHNlcmllcy5sZW5ndGgmJm5vdy1zZXJpZXNbMF0udD4yMTAwMClzZXJpZXMuc2hpZnQoKTsKICAgIHJvd3MucHVzaChbKChub3ctdDApLzEwMDApLnRvRml4ZWQoMiksc3JjLHRlbC5zdCxmeChnLmgsMyksZy5oU3JjLGcuZm91bmQ/MTowLGZ4KGcuZHgsMSksZngoZy5keSwxKSxmeChnLmF4LDMpLGZ4KGcuYXksMyksZngoZy5lQ20sMSksZngoZy5zaWdDbSwxKSxmeChnLmJ4LDEpLGZ4KGcuYnksMSksZngoZy5wQ20sMSksZy5zdXJlPzI6Zy5jZW50ZXJlZD8xOjBdKTsKICAgIGlmKHJvd3MubGVuZ3RoPjIwMDAwKXJvd3Muc2hpZnQoKTsKICAgICQoJ2NzdkluZm8nKS50ZXh0Q29udGVudD1g67aE7ISdIOq4sOuhnSAke3Jvd3MubGVuZ3RofSDspIQgKO2UhOugiOyehOuzhCDsmKTssKjCt+yYpOywqOuylOychMK37YyQ7KCVKWA7CiAgIH1jYXRjaChlKXtub3RlKCfsmIHsg4Eg7ZS97IWA7J2EIOydveydhCDsiJgg7JeG7Iq164uI64ukICjruIzrnbzsmrDsoIAg67O07JWIKS4gRVNQMzItQ0FNIOyXkCDsmKzrprAgR0NTIOuhnCDsoJHsho3tlZjqsbDrgpgg7J20IEhUTUwg7J2EIO2MjOydvOuhnCDsl6zshLjsmpQuJyk7bGFzdERldD1udWxsfQogICBwYW5lbHMobGFzdEcpO2RyYXdDaGFydCgpOwogIH0KICBpZihDLnNob3dNYXNrKXtjdHguaW1hZ2VTbW9vdGhpbmdFbmFibGVkPWZhbHNlO2N0eC5kcmF3SW1hZ2UoYWMsMCwwLFcsSCk7Y3R4LmltYWdlU21vb3RoaW5nRW5hYmxlZD10cnVlfQogIGh1ZChsYXN0RyxsYXN0RGV0KTsKIH0gZWxzZSBpZighcnVubmluZyl7CiAgY3R4LmZpbGxTdHlsZT0nIzAwMCc7Y3R4LmZpbGxSZWN0KDAsMCxXLEgpO2N0eC5maWxsU3R5bGU9JyM5YWE2YjYnO2N0eC5mb250PSc2MDAgMThweCBzeXN0ZW0tdWksIk1hbGd1biBHb3RoaWMiLHNhbnMtc2VyaWYnO2N0eC50ZXh0QWxpZ249J2NlbnRlcic7CiAgY3R4LmZpbGxUZXh0KCfsmIHsg4Eg7J6F66Cl7J2EIOqzoOultOqzoCDjgIzsl7DqsrAgLyDsi5zsnpHjgI3snYQg64iE66W07IS47JqUJyxXLzIsSC8yKTtjdHgudGV4dEFsaWduPSdsZWZ0JzsKIH0KIGlmKG5vdy1mcHNUPjEwMDApe2Rpc3BGcHM9ZnBzQ250KjEwMDAvKG5vdy1mcHNUKTtmcHNDbnQ9MDtmcHNUPW5vd30KfQovLyBFU1AzMiDsl5DshJwg7Je066C47Jy866m0IOyLpOyLnOqwhOycvOuhnCDsi5zsnpEKaWYobG9jYXRpb24ucHJvdG9jb2w9PT0naHR0cDonJiYvXlxkK1wuXGQrXC5cZCtcLlxkKyQvLnRlc3QobG9jYXRpb24uaG9zdG5hbWUpKXskKCdpcCcpLnZhbHVlPWxvY2F0aW9uLmhvc3RuYW1lO3NldFNyYygnbGl2ZScpfWVsc2Ugc2V0U3JjKCdzaW0nKTsKcGFuZWxzKGxhc3RHKTtyZXF1ZXN0QW5pbWF0aW9uRnJhbWUoZnJhbWUpOwpsb2coRUMuX3N0YW1wP2BHQ1Mg7KSA67mEIOKAlCDsvZTrk5wg7IOd7ISx6riwIOyEpOyglSDsoIHsmqkgKOugjOymiCAke0MuZm92fcKwLCDtl4jsmqkgwrEke0MudG9sQ219IGNtLCDtg4Dqsp8gw5gke0MudGd0Q219IGNtKWA6J0dDUyDspIDruYQg4oCUIOyLnOuurOugiOydtOyFmOycvOuhnCDrqLzsoIAg7Jew7Iq17ZW0IOuztOyEuOyalCcpOwp9Cjwvc2NyaXB0Pgo8L2JvZHk+CjwvaHRtbD4K</script>
+
+<script>
+{
+// ═══════════════ 데이터 ═══════════════
+const ENVS={earth:{n:'지구 (해수면)',g:9.81,rho0:1.225,H:8500},mars:{n:'화성 표면',g:3.72,rho0:0.020,H:11100},titan:{n:'타이탄 표면',g:1.35,rho0:5.3,H:18000},venus:{n:'금성 표면',g:8.87,rho0:65,H:15900},moon:{n:'달 (대기 없음)',g:1.62,rho0:0,H:1}};
+const SHAPES={flat:{n:'평면 원형 (Cd 1.05)',cd:1.05},cross:{n:'십자형 (Cd 1.00)',cd:1.0},x4f:{n:'X-form (Cd 0.90)',cd:0.9},annular:{n:'환형 (Cd 0.85)',cd:0.85},hemi:{n:'반구형 (Cd 0.75)',cd:0.75}};
+const FABRICS={bag:{n:'비닐 봉투 (13 g/m²)',g:13},mylar:{n:'마일라 (20 g/m²)',g:20},rip30:{n:'나일론 립스탑 30D (40 g/m²)',g:40},chute:{n:'파라슈트 나일론 (55 g/m²)',g:55},rip70:{n:'나일론 립스탑 70D (80 g/m²)',g:80}};
+const LINES={thread:{n:'재봉사·낚싯줄 (5 kgf)',kgf:5},poly:{n:'폴리에스터 코드 (25 kgf)',kgf:25},para:{n:'550 파라코드 (250 kgf)',kgf:250}};
+const SERVOS={mg90s:{n:'MG90S (메탈기어)',idle:0.01,run:0.26,start:0.70,stall:1.2,mass:13.4,us:[500,2400]},sg90:{n:'SG90 (플라스틱)',idle:0.006,run:0.20,start:0.55,stall:0.8,mass:9,us:[500,2400]}};
+const FS={QVGA:{n:'QVGA 320×240',kb:24,c:'FRAMESIZE_QVGA'},CIF:{n:'CIF 400×296',kb:32,c:'FRAMESIZE_CIF'},VGA:{n:'VGA 640×480',kb:56,c:'FRAMESIZE_VGA'},SVGA:{n:'SVGA 800×600',kb:80,c:'FRAMESIZE_SVGA'}};
+const DPINS=['D2','D3','D4','D5','D6','D7','D8','D9','D10','D11','D12','D13','A0','A1','A2','A3','A4','A5'];
+const APINS=['A0','A1','A2','A3','A6','A7'];
+const PARTS0=[['구조물 (3D 프린팅·판재)',1,180],['MG90S 서보',4,13.4],['Arduino Nano',1,7],['나노 서보쉴드 (배럴잭)',1,22],['ESP32-CAM + 안테나',1,12],['HC-SR04',1,9],['2S 리튬이온 팩 (18650×2 + 홀더)',1,110],['점퍼선·커패시터·나사',1,30]];
+const DEF={parts:PARTS0,
+ env:'earth',alt:0,shape:'flat',vT:4,sf:1.3,vent:10,ld:1.2,nl:12,fabric:'bag',lineMat:'poly',tOpen:1.0,cx:1.8,dropH:15,wind:2,
+ servo:'mg90s',sPwr:'shield',regMA:1000,ubecA:3,camPwr:'shield',bat:2000,
+ p1:'D3',p2:'D5',p3:'D6',p4:'D11',trig:'D9',echo:'D10',led:'D13',rel:'D2',useVbat:true,vbatPin:'A0',useVs:false,vsPin:'A1',
+ mode:'switch',armHold:2000,predep:1500,autoArm:15,highCf:6,altDep:150,altCf:2,failsafe:6000,td:12,tdCf:4,hold:4000,landTo:20000,
+ stow:15,deploy:165,cal:105,r1:false,r2:false,r3:false,r4:false,t1:0,t2:0,t3:0,t4:0,move:450,stagger:100,seat:150,sample:50,maxCm:200,tel:100,bootSt:true,lowBat:6800,usMin:500,usMax:2400,
+ camOn:true,ssid:'SRC-ELEDA',pass:'eleda2026',ch:6,fsize:'VGA',qual:12,fps:12,preroll:2500,post:4000,maxRec:300,vflip:true,hmirror:false,lampOn:true,lampCm:80,lampDuty:120,
+ gcsOn:true,gFov:66,gRot:0,gPad:'red',gTgt:50,gTol:15};
+let S=load();
+function clone(o){return JSON.parse(JSON.stringify(o))}
+function load(){try{const t=localStorage.getItem('eledaLite1');if(t)return Object.assign(clone(DEF),JSON.parse(t))}catch(e){}return clone(DEF)}
+function save(){try{localStorage.setItem('eledaLite1',JSON.stringify(S))}catch(e){}}
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fx=(v,d=1)=>Number.isFinite(v)?v.toFixed(d):'—';
+const pinNum=p=>p[0]==='D'?p.slice(1):p;
+
+// ═══════════════ 입력 정의 ═══════════════
+const sel=o=>Object.entries(o).map(([k,v])=>[k,v.n]);
+const F={
+ chute:[
+  {id:'env',l:'착지 환경',t:'sel',o:sel(ENVS)},
+  {id:'alt',l:'투하 지점 해발 고도',t:'num',u:'m',min:0,step:10,h:'밀도 보정용 (학교 운동장이면 0~100 m)'},
+  {id:'shape',l:'캐노피 형태',t:'sel',o:sel(SHAPES)},
+  {id:'vT',l:'목표 하강속도',t:'num',u:'m/s',min:1,step:0.5,h:'MG90S 다리·3D 프린팅 기체는 4 m/s 이하 권장'},
+  {id:'sf',l:'안전계수 (면적 배수)',t:'num',min:1,max:3,step:0.1},
+  {id:'vent',l:'정점 벤트',t:'num',u:'%',min:0,max:25,step:1,h:'5~10 % 면 흔들림이 줄어든다 (Cd 약간 감소)'},
+  {id:'nl',l:'현수선 개수',t:'num',min:4,max:24,step:2},
+  {id:'ld',l:'현수선 길이 비 L/D',t:'num',min:0.7,max:2,step:0.1},
+  {id:'fabric',l:'캐노피 원단',t:'sel',o:sel(FABRICS)},
+  {id:'lineMat',l:'현수선 재료',t:'sel',o:sel(LINES)},
+  {id:'dropH',l:'투하 높이 (지면 기준)',t:'num',u:'m',min:2,step:1},
+  {id:'tOpen',l:'낙하산 펴지는 시각 (투하 후)',t:'num',u:'s',min:0.2,max:4,step:0.1,h:'접어 넣은 낙하산이 바람을 받기까지. 실험 영상으로 재서 고치세요'},
+  {id:'cx',l:'개산 충격 계수 Cx',t:'num',min:1,max:2.5,step:0.1},
+  {id:'wind',l:'바람',t:'num',u:'m/s',min:0,step:0.5}],
+ power:[
+  {id:'servo',l:'서보 모델',t:'sel',o:sel(SERVOS)},
+  {id:'sPwr',l:'서보 전원 경로',t:'sel',o:[['shield','쉴드 5V 레귤레이터 (V 줄 = 5 V)'],['ubec','외부 UBEC 5~6 V → 서보 V 줄 (권장)'],['direct','배터리 7.4 V 직결 (V 줄 = 배터리)']],h:'쉴드 점퍼/스위치에 따라 달라집니다 — 멀티미터로 확인한 값을 고르세요'},
+  {id:'regMA',l:'쉴드 레귤레이터 용량',t:'num',u:'mA',min:300,step:100,h:'흔한 AMS1117-5.0 은 최대 1 A (7.4 V 입력에서는 발열로 더 낮음)'},
+  {id:'ubecA',l:'UBEC 용량',t:'num',u:'A',min:1,step:0.5},
+  {id:'camPwr',l:'ESP32-CAM 전원',t:'sel',o:[['shield','쉴드 5V 핀에서'],['buck','별도 5 V 벅 모듈 (MP1584 등)']]},
+  {id:'bat',l:'배터리 용량',t:'num',u:'mAh',min:300,step:100},
+  {id:'lowBat',l:'저전압 경고',t:'num',u:'mV',min:6000,max:7600,step:100,h:'2S 리튬이온 : 6.8 V(셀 3.4 V) 이하면 충전'}],
+ wire:[
+  {id:'p1',l:'LEG1 서보 (+X+Y)',t:'pin'},{id:'p2',l:'LEG2 서보 (−X+Y)',t:'pin'},{id:'p3',l:'LEG3 서보 (−X−Y)',t:'pin'},{id:'p4',l:'LEG4 서보 (+X−Y)',t:'pin'},
+  {id:'trig',l:'HC-SR04 TRIG',t:'pin'},{id:'echo',l:'HC-SR04 ECHO',t:'pin'},{id:'led',l:'상태 LED',t:'pin',h:'D13 = Nano 기판 LED'},
+  {id:'rel',l:'분리 스위치 SW2',t:'pin',h:'트리거가 「분리스위치」일 때만 사용'},
+  {id:'useVbat',l:'배터리 전압 측정 (20k/10k 분압)',t:'chk'},{id:'vbatPin',l:'배터리 분압 핀',t:'apin'},
+  {id:'useVs',l:'서보 레일 측정 (10k/10k 분압)',t:'chk'},{id:'vsPin',l:'서보 레일 분압 핀',t:'apin'}],
+ flight:[
+  {id:'mode',l:'투하 감지 (트리거)',t:'sel',o:[['switch','분리스위치 + 타이머 + 고도 (권장)'],['sonar','초음파만 (스위치 없음)']],h:'스위치 없이 초음파만 쓰면 "들어 올려짐 → 내려옴" 으로 판단합니다'},
+  {id:'armHold',l:'ARM : 스위치 누름 유지',t:'num',u:'ms',min:500,step:100,k:'switch'},
+  {id:'predep',l:'투하 후 전개 타이머',t:'num',u:'ms',min:200,step:100,k:'switch'},
+  {id:'autoArm',l:'부팅 후 자동 ARM',t:'num',u:'s',min:0,step:1,k:'sonar',h:'0 이면 시리얼 a 명령으로만 ARM'},
+  {id:'highCf',l:'높이 확인 횟수',t:'num',min:2,max:40,step:1,k:'sonar',h:'이만큼 "멀다/무반향" 을 봐야 전개 감시 시작 (지상에서 오전개 방지)'},
+  {id:'altDep',l:'고도 전개 기준',t:'num',u:'cm',min:20,max:400,step:5},
+  {id:'altCf',l:'고도 연속 확인',t:'num',min:1,max:6,step:1},
+  {id:'failsafe',l:'FAILSAFE 강제 전개',t:'num',u:'ms',min:1000,step:500},
+  {id:'stow',l:'접힘 각도 ANG_STOW',t:'num',u:'°',min:0,max:180,step:1},
+  {id:'deploy',l:'전개 각도 ANG_DEPLOY',t:'num',u:'°',min:0,max:180,step:1,h:'정지면에 막 닿는 각도. 0°/180° 끝단은 기어 떨림 → 피하기'},
+  {id:'cal',l:'보정 자세 (다리 수평)',t:'num',u:'°',min:0,max:180,step:1},
+  {id:'move',l:'다리 이동 시간',t:'num',u:'ms',min:150,max:2000,step:10,h:'MG90S 무부하 약 0.1 s/60° — 150° 면 최소 300 ms'},
+  {id:'stagger',l:'다리 간 시차',t:'num',u:'ms',min:0,max:300,step:10,h:'0 = 동시(최대 전류). 쉴드 레귤레이터 전원이면 80 ms 이상'},
+  {id:'seat',l:'부팅 시 서보 연결 간격',t:'num',u:'ms',min:0,max:500,step:10},
+  {id:'r1',l:'LEG1 반대 방향',t:'chk'},{id:'r2',l:'LEG2 반대 방향',t:'chk'},{id:'r3',l:'LEG3 반대 방향',t:'chk'},{id:'r4',l:'LEG4 반대 방향',t:'chk'},
+  {id:'t1',l:'LEG1 TRIM',t:'num',u:'°',min:-20,max:20,step:1},{id:'t2',l:'LEG2 TRIM',t:'num',u:'°',min:-20,max:20,step:1},{id:'t3',l:'LEG3 TRIM',t:'num',u:'°',min:-20,max:20,step:1},{id:'t4',l:'LEG4 TRIM',t:'num',u:'°',min:-20,max:20,step:1},
+  {id:'td',l:'접지 판정 거리',t:'num',u:'cm',min:3,max:40,step:1,h:'초음파 센서~지면 거리 (착지 상태에서 재서 +5 cm)'},
+  {id:'tdCf',l:'접지 연속 확인',t:'num',min:1,max:10,step:1},
+  {id:'hold',l:'접지 후 서보 유지',t:'num',u:'ms',min:500,step:500},
+  {id:'landTo',l:'접지 판정 타임아웃',t:'num',u:'ms',min:3000,step:1000},
+  {id:'sample',l:'초음파 측정 주기',t:'num',u:'ms',min:30,max:200,step:5},
+  {id:'maxCm',l:'초음파 유효 최대거리',t:'num',u:'cm',min:100,max:400,step:10,h:'흔들리는 기체에서는 150~200 cm 가 현실적 한계'},
+  {id:'tel',l:'텔레메트리 주기',t:'num',u:'ms',min:50,max:1000,step:10},
+  {id:'usMin',l:'서보 0° 펄스',t:'num',u:'µs',min:400,max:1000,step:10},{id:'usMax',l:'서보 180° 펄스',t:'num',u:'µs',min:2000,max:2600,step:10},
+  {id:'bootSt',l:'부팅 시 자가진단',t:'chk'}],
+ cam:[
+  {id:'camOn',l:'ESP32-CAM 사용',t:'chk',h:'끄면 전원·질량·코드에서 빠집니다'},
+  {id:'ssid',l:'Wi-Fi 이름 (SSID)',t:'text'},{id:'pass',l:'Wi-Fi 비밀번호',t:'text',h:'8자 이상'},
+  {id:'ch',l:'Wi-Fi 채널',t:'sel',o:[['1','1'],['6','6'],['11','11']]},
+  {id:'fsize',l:'해상도',t:'sel',o:sel(FS)},
+  {id:'qual',l:'JPEG 압축률',t:'num',min:8,max:30,step:1,h:'낮을수록 고화질·큰 파일'},
+  {id:'fps',l:'촬영 FPS',t:'num',min:5,max:20,step:1},
+  {id:'preroll',l:'프리롤 (기록 시작 이전 포함)',t:'num',u:'ms',min:0,max:6000,step:250},
+  {id:'post',l:'SAFE 이후 추가 기록',t:'num',u:'ms',min:0,step:500},
+  {id:'maxRec',l:'최대 기록 시간',t:'num',u:'s',min:10,step:10},
+  {id:'vflip',l:'상하 반전 (렌즈 하향)',t:'chk'},{id:'hmirror',l:'좌우 반전',t:'chk'},
+  {id:'lampOn',l:'착륙등 (GPIO4 플래시)',t:'chk'},
+  {id:'lampCm',l:'착륙등 켜는 고도',t:'num',u:'cm',min:10,max:300,step:5},
+  {id:'lampDuty',l:'착륙등 밝기',t:'num',min:10,max:255,step:5},
+  {id:'gcsOn',l:'GNC 관제소(GCS) 넣기',t:'chk',h:'켜면 192.168.4.1 에서 영상분석 관제소가 바로 열립니다 (+약 50 KB)'},
+  {id:'gFov',l:'관제소 : 렌즈 수평 화각',t:'sel',o:[['66','기본 렌즈 66°'],['120','광각 렌즈 120°'],['52','52°']]},
+  {id:'gRot',l:'관제소 : 화면 위쪽 = 기체',t:'sel',o:[['0','+X 방향'],['90','+Y 방향'],['180','−X 방향'],['270','−Y 방향']]},
+  {id:'gPad',l:'관제소 : 착륙 타겟(패드)',t:'sel',o:[['red','빨강 패드'],['orange','주황 패드'],['yellow','노랑 패드'],['green','초록 패드'],['blue','파랑 패드'],['white','흰 패드'],['black','검은 패드']]},
+  {id:'gTgt',l:'관제소 : 타겟 실제 지름',t:'num',u:'cm',min:5,max:500,step:1,h:'영상 속 타겟 크기로 고도를 추정할 때 씁니다'},
+  {id:'gTol',l:'관제소 : 착지 허용 반경',t:'num',u:'cm',min:1,max:300,step:1}]};
+
+function fieldHTML(f){
+ if(f.k&&f.k!==S.mode)return '';
+ const v=S[f.id];let ctl;
+ if(f.t==='sel')ctl=`<select id="i-${f.id}">${f.o.map(([k,n])=>`<option value="${k}"${String(v)===k?' selected':''}>${esc(n)}</option>`).join('')}</select>`;
+ else if(f.t==='pin'||f.t==='apin'){const L=f.t==='pin'?DPINS:APINS;ctl=`<select id="i-${f.id}">${L.map(p=>`<option${p===v?' selected':''}>${p}</option>`).join('')}</select>`}
+ else if(f.t==='chk')ctl=`<input type="checkbox" id="i-${f.id}"${v?' checked':''}>`;
+ else if(f.t==='text')ctl=`<input type="text" id="i-${f.id}" value="${esc(v)}" maxlength="31" spellcheck="false">`;
+ else ctl=`<div class="unit"><input type="number" inputmode="decimal" id="i-${f.id}" value="${v}"${f.min!=null?` min="${f.min}"`:''}${f.max!=null?` max="${f.max}"`:''} step="${f.step||1}">${f.u?`<span>${f.u}</span>`:''}</div>`;
+ return `<div class="f"><label for="i-${f.id}">${esc(f.l)}</label>${ctl}${f.h?`<div class="h">${esc(f.h)}</div>`:''}</div>`;
+}
+const FORM={chute:'fChute',power:'fPower',wire:'fWire',flight:'fFlight',cam:'fCam'};
+function buildForms(){
+ for(const [k,id] of Object.entries(FORM)){
+  let extra='';
+  if(k==='flight')extra='<div class="row" style="margin-top:10px"><button class="sm" id="applyRec">권장 전개값 적용</button><span class="small" id="recTxt"></span></div>';
+  $(id).innerHTML=F[k].map(fieldHTML).join('')+extra;
+ }
+ const ar=$('applyRec');if(ar)ar.onclick=applyRec;
+}
+document.addEventListener('input',onField);document.addEventListener('change',onField);
+function onField(e){
+ const el=e.target;if(!el.id||!el.id.startsWith('i-'))return;
+ const id=el.id.slice(2);const f=Object.values(F).flat().find(x=>x.id===id);if(!f)return;
+ if(f.t==='chk')S[id]=el.checked;
+ else if(f.t==='num'){const n=parseFloat(el.value);if(!Number.isFinite(n))return;S[id]=n}
+ else S[id]=el.value;
+ if(id==='ch')S.ch=parseInt(el.value);
+ save();
+ if(id==='mode'&&e.type==='change'){buildForms()}
+ update();
+}
+
+// ═══════════════ 계산 ═══════════════
+function massG(){return S.parts.reduce((a,p)=>a+(+p[1]||0)*(+p[2]||0),0)}
+let R={};
+function calc(){
+ const E=ENVS[S.env],sv=SERVOS[S.servo],r={};
+ r.rho=E.rho0*Math.exp(-S.alt/E.H);r.g=E.g;r.cd=SHAPES[S.shape].cd*(1-S.vent/100*0.4);
+ r.baseG=massG()-(S.camOn?0:S.parts.filter(p=>/ESP32/.test(p[0])).reduce((a,p)=>a+p[1]*p[2],0));
+ r.noAtm=E.rho0<=0;
+ let chuteG=0;
+ for(let i=0;i<4;i++){
+  const m=(r.baseG+chuteG)/1000;
+  if(r.noAtm){r.A=0;break}
+  r.A0=2*m*E.g/(r.rho*r.cd*S.vT*S.vT);r.A=r.A0*S.sf;
+  chuteG=r.A*FABRICS[S.fabric].g+S.nl*0.8+3;
+ }
+ r.chuteG=r.noAtm?0:chuteG;r.mG=r.baseG+r.chuteG;r.m=r.mG/1000;
+ r.D=Math.sqrt(4*r.A/Math.PI);r.Dv=r.D*Math.sqrt(S.vent/100);
+ r.vt=r.noAtm?NaN:Math.sqrt(2*r.m*E.g/(r.rho*r.cd*r.A));
+ r.lineL=r.D*S.ld;r.goreW=Math.PI*r.D/S.nl;r.goreH=(r.D-r.Dv)/2;
+ r.vOpen=E.g*S.tOpen;r.shock=r.noAtm?0:S.cx*0.5*r.rho*r.cd*r.A*r.vOpen*r.vOpen;
+ r.perLine=r.shock/S.nl/9.81;r.lineCap=LINES[S.lineMat].kgf*0.7;
+ // 다리 동작 시간
+ r.tMove=(S.move+3*S.stagger)/1000;
+ // 시뮬레이션
+ simulate(r);
+ // 권장 고도
+ const vt=Number.isFinite(r.vt)?r.vt:r.vTD;
+ r.altRec=Math.ceil(vt*(r.tMove+S.altCf*S.sample/1000+0.25)*120/5)*5;
+ r.predepRec=Math.round((S.tOpen+0.6)*10)*100;
+ power(r,sv);
+ R=r;
+}
+function simulate(r){
+ const dt=0.002,pts=[];let h=S.dropH,v=0,t=0,hit=null;
+ const effAlt=Math.min(S.altDep,S.maxCm)/100,confirmT=S.altCf*S.sample/1000;
+ while(h>0&&t<120){
+  const f=r.noAtm||t<S.tOpen?0:Math.min(1,(t-S.tOpen)/0.5);
+  const drag=r.noAtm?0:0.5*r.rho*v*v*(r.cd*r.A*f+1.0*0.015);
+  v+=(r.g-drag/r.m)*dt;h-=v*dt;t+=dt;
+  if(hit===null&&h<effAlt&&t>0.3)hit=t;
+  if(pts.length===0||t-pts[pts.length-1][0]>=0.02)pts.push([t,Math.max(h,0)]);
+ }
+ pts.push([t,0]);r.pts=pts;r.tTD=t;r.vTD=v;
+ const cands=[];
+ if(hit!==null)cands.push(['고도',hit+confirmT]);
+ if(S.mode==='switch'){cands.push(['타이머',S.predep/1000]);cands.push(['FAILSAFE',S.failsafe/1000])}
+ cands.sort((a,b)=>a[1]-b[1]);
+ r.tDep=cands.length?cands[0][1]:Infinity;r.depWhy=cands.length?cands[0][0]:'없음';
+ if(r.tDep>r.tTD){r.tDep=Infinity}
+ r.tLock=r.tDep+r.tMove;r.margin=r.tTD-r.tLock;
+}
+function power(r,sv){
+ const N=4,win=80;
+ const conc=S.stagger<=0?N:Math.min(N,Math.ceil(S.move/S.stagger));
+ const ov=S.stagger<=0?N:Math.min(conc,Math.ceil(win/S.stagger));
+ r.conc=conc;r.ov=ov;r.servoPk=ov*sv.start+(conc-ov)*sv.run;r.servoHold=N*0.05;
+ r.camPk=S.camOn?0.31+0.1+(S.lampOn?0.2:0):0;r.camAvg=S.camOn?0.18+(S.lampOn?0.05:0):0;
+ r.logic=0.055;
+ const servoOnShield=S.sPwr==='shield',camOnShield=S.camPwr==='shield';
+ r.shieldPk=r.logic+(servoOnShield?r.servoPk:0)+(camOnShield?r.camPk:0);
+ r.shieldAvg=r.logic+(servoOnShield?r.servoHold:0)+(camOnShield?r.camAvg:0);
+ r.regLim=S.regMA/1000;
+ r.heat=(7.4-5)*r.shieldAvg;
+ const ext=(S.sPwr==='ubec'?(r.servoHold*5.5)/0.85:0)+(camOnShield?0:r.camAvg*5/0.85);
+ r.batA=r.shieldAvg+ext/7.4+(S.sPwr==='direct'?r.servoHold:0);
+ r.runH=S.bat/1000/r.batA*0.8;
+ const v=[];
+ if(S.sPwr==='direct')v.push(['bad','서보 V 줄이 배터리 직결이면 7.4 V (만충 8.4 V)가 MG90S 에 들어갑니다. 정격 4.8~6 V 를 넘어 서보가 타거나 떨립니다. 쉴드 점퍼를 5 V 쪽으로 바꾸거나 UBEC 를 쓰세요.']);
+ if(r.shieldPk>r.regLim*1.2)v.push(['bad',`쉴드 5 V 피크 ${fx(r.shieldPk,2)} A 가 레귤레이터 ${fx(r.regLim,2)} A 를 크게 넘습니다. 다리가 움직일 때 Nano·ESP32-CAM 이 리셋될 수 있습니다. → 시차를 늘리거나, 서보 전원을 UBEC 로 분리하거나, 카메라를 별도 벅으로.`]);
+ else if(r.shieldPk>r.regLim*0.8)v.push(['warn',`쉴드 5 V 피크 ${fx(r.shieldPk,2)} A — 레귤레이터 한계(${fx(r.regLim,2)} A) 근처. 서보 V–G 에 470~1000 µF 전해 커패시터를 꼭 붙이세요.`]);
+ else v.push(['ok',`쉴드 5 V 피크 ${fx(r.shieldPk,2)} A — 레귤레이터 ${fx(r.regLim,2)} A 안쪽.`]);
+ if(r.heat>1.0)v.push(['warn',`쉴드 레귤레이터 발열 약 ${fx(r.heat,2)} W (7.4 V→5 V 선형). 손으로 만져 뜨거우면 서보·카메라 전원을 분리하세요.`]);
+ if(S.sPwr==='ubec'&&r.servoPk>S.ubecA)v.push(['warn',`서보 피크 ${fx(r.servoPk,2)} A > UBEC ${S.ubecA} A.`]);
+ if(S.sPwr==='ubec')v.push(['info','UBEC 출력은 쉴드의 서보 전원 단자(또는 V 줄)로, UBEC GND 는 쉴드 GND 와 반드시 연결 (공통 접지).']);
+ r.pv=v;r.pvLevel=v.some(x=>x[0]==='bad')?'bad':v.some(x=>x[0]==='warn')?'warn':'ok';
+}
+
+// ═══════════════ 핀 검사 ═══════════════
+function pinCheck(){
+ const use=[['LEG1',S.p1],['LEG2',S.p2],['LEG3',S.p3],['LEG4',S.p4],['TRIG',S.trig],['ECHO',S.echo],['LED',S.led]];
+ if(S.mode==='switch')use.push(['SW2',S.rel]);
+ if(S.useVbat)use.push(['VBAT',S.vbatPin]);if(S.useVs)use.push(['VSERVO',S.vsPin]);
+ const m={},err=[];
+ for(const [n,p] of use){(m[p]=m[p]||[]).push(n)}
+ for(const [p,ns] of Object.entries(m))if(ns.length>1)err.push(`${p} 핀이 겹칩니다: ${ns.join(', ')}`);
+ for(const [n,p] of use)if((p==='A6'||p==='A7')&&!['VBAT','VSERVO'].includes(n))err.push(`${n}: A6·A7 은 아날로그 입력 전용이라 쓸 수 없습니다`);
+ if(S.useVbat&&S.useVs&&S.vbatPin===S.vsPin)err.push('분압 측정 핀이 같습니다');
+ if(['A4','A5'].some(p=>use.some(u=>u[1]===p)))err.push('참고: A4·A5 는 I²C 핀입니다 (지금 구성은 I²C 를 쓰지 않으므로 사용 가능).');
+ return err;
+}
+
+// ═══════════════ 코드 생성 ═══════════════
+function pp(tpl,fl,vars){
+ const out=[],st=[];
+ for(const line of tpl.replace(/^\n/,'').split('\n')){
+  const m=line.trim().match(/^\/\/@(if|else|endif)\s*(!?)(\w*)/);
+  if(m){if(m[1]==='if')st.push(m[2]?!fl[m[3]]:!!fl[m[3]]);else if(m[1]==='else')st.push(!st.pop());else st.pop();continue}
+  if(st.every(Boolean))out.push(line);
+ }
+ return out.join('\n').replace(/%%(\w+)%%/g,(_,k)=>k in vars?vars[k]:'/*?'+k+'*/');
+}
+const cf=(v,d=1)=>Number(v).toFixed(d);
+const today=()=>new Date().toISOString().slice(0,10);
+function nanoCode(){
+ const sv=SERVOS[S.servo];
+ const sum=[
+  `   설정 요약`,
+  `     트리거 : ${S.mode==='switch'?`분리스위치(${S.rel}) ${S.armHold} ms 누름 → ARM, 투하 후 ${S.predep} ms 전개`:`초음파만 · 부팅 ${S.autoArm} s 후 자동 ARM`}`,
+  `              고도 ${S.altDep} cm × ${S.altCf}회 확인 · FAILSAFE ${S.failsafe} ms`,
+  `     낙하산 : Ø${fx(R.D*100,0)} cm · 하강 ${fx(R.vt,2)} m/s · 기체 ${fx(R.mG,0)} g`,
+  `     다리   : ${S.stow}° ↔ ${S.deploy}° · 이동 ${S.move} ms · 시차 ${S.stagger} ms`,
+  `     전원   : 서보 ${S.sPwr==='shield'?'쉴드 5V':S.sPwr==='ubec'?'UBEC':'배터리 직결(!)'} · 카메라 ${S.camPwr==='shield'?'쉴드 5V':'별도 벅'}`].join('\n');
+ return pp($('tplNano').textContent,{SWITCH:S.mode==='switch',VBAT:S.useVbat,VSERVO:S.useVs},{
+  DATE:today(),SERVO:S.servo==='mg90s'?'MG90S':'SG90',SUMMARY:sum,
+  P1:pinNum(S.p1),P2:pinNum(S.p2),P3:pinNum(S.p3),P4:pinNum(S.p4),TRIG:pinNum(S.trig),ECHO:pinNum(S.echo),LED:pinNum(S.led),REL:pinNum(S.rel),
+  VBATPIN:S.vbatPin,VSPIN:S.vsPin,LOWBAT:Math.round(S.lowBat),USMIN:Math.round(S.usMin),USMAX:Math.round(S.usMax),
+  STOW:cf(S.stow),DEPLOY:cf(S.deploy),CAL:cf(S.cal),REV:[S.r1,S.r2,S.r3,S.r4].map(String).join(', '),TRIM:[S.t1,S.t2,S.t3,S.t4].map(v=>cf(v,0)).join(', '),
+  MOVE:Math.round(S.move),STAGGER:Math.round(S.stagger),SEAT:Math.round(S.seat),BOOTST:String(!!S.bootSt),
+  ARMHOLD:Math.round(S.armHold),PREDEP:Math.round(S.predep),AUTOARM:Math.round(S.autoArm*1000),HIGHCF:Math.round(S.highCf),
+  ALTDEP:cf(S.altDep),ALTCF:Math.round(S.altCf),FAILSAFE:Math.round(S.failsafe),TDCM:cf(S.td),TDCF:Math.round(S.tdCf),HOLD:Math.round(S.hold),LANDTO:Math.round(S.landTo),
+  SAMPLE:Math.round(S.sample),ECHOTO:Math.round(S.maxCm*58+500),MAXCM:cf(S.maxCm,0),TEL:Math.round(S.tel)});
+}
+function camCalc(){
+ const fsz=FS[S.fsize],frames=Math.ceil(S.preroll/1000*S.fps);
+ const n=Math.max(12,frames+10),mb=(n+4)*fsz.kb/1024;
+ return {n,mb,kb:fsz.kb,frames,mbps:fsz.kb*0.55*S.fps/1024};
+}
+let GCS_SRC=null;
+function gcsBase(){if(GCS_SRC===null){try{GCS_SRC=new TextDecoder().decode(Uint8Array.from(atob($('gcsB64').textContent.trim()),c=>c.charCodeAt(0)))}catch(e){GCS_SRC=''}}return GCS_SRC}
+const PADS={red:{mode:'color',hue:350},orange:{mode:'color',hue:25},yellow:{mode:'color',hue:52},green:{mode:'color',hue:130},blue:{mode:'color',hue:215},white:{mode:'bright',thr:70},black:{mode:'dark',thr:70}};
+function gcsHtml(){
+ const cfg=Object.assign({fov:+S.gFov,rot:+S.gRot,tgtCm:+S.gTgt,tolCm:+S.gTol},PADS[S.gPad]||PADS.red);
+ const js=JSON.stringify(cfg);let h=0;for(const ch of js)h=(h*31+ch.charCodeAt(0))|0;cfg._stamp=today()+'-'+(h>>>0).toString(36);
+ const inj='<script>window.ELEDA_CFG='+JSON.stringify(cfg)+';<'+'/script>';
+ return gcsBase().replace('</head>',inj+'\n</head>');
+}
+function camCode(){
+ const c=camCalc(),q=s=>String(s).replace(/[\\"]/g,'');
+ return pp($('tplCam').textContent,{ARMREC:S.mode==='sonar',GCS:!!S.gcsOn},{GCSHTML:S.gcsOn?gcsHtml():'',
+  DATE:today(),SSID:q(S.ssid),PASS:q(S.pass),CH:S.ch,FSIZE:FS[S.fsize].c,QUAL:Math.round(S.qual),FPS:Math.round(S.fps),
+  PREROLL:Math.round(S.preroll),POST:Math.round(S.post),MAXREC:Math.round(S.maxRec*1000),VFLIP:String(!!S.vflip),HMIRROR:String(!!S.hmirror),
+  LAMPCM:S.lampOn?Math.round(S.lampCm):0,LAMPDUTY:Math.round(S.lampDuty),NSLOT:c.n,SLOTKB:c.kb,
+  TRIGDESC:S.mode==='sonar'?'"$EV,..,ARM" (또는 REL·DEP)':'"$EV,..,REL" (투하) 또는 DEP'});
+}
+
+// ═══════════════ 렌더 ═══════════════
+const TABS=[['mass','① 질량'],['chute','② 낙하산'],['power','③ 전원'],['wiring','④ 배선'],['flight','⑤ 비행·다리'],['nano','⑥ Nano 코드'],['cam','⑦ CAM 코드'],['check','⑧ 업로드·시험']];
+$('tabs').innerHTML=TABS.map(([k,n])=>`<a href="#${k}" data-t="${k}">${n}</a>`).join('');
+function route(){const h=location.hash.slice(1);const k=TABS.some(t=>t[0]===h)?h:'mass';
+ document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='p-'+k));
+ document.querySelectorAll('nav.tabs a').forEach(a=>a.classList.toggle('on',a.dataset.t===k));
+ if(k==='flight')drawLeg();}
+window.addEventListener('hashchange',route);
+
+function kpis(){
+ const r=R,vOk=r.vTD<=S.vT*1.15?'ok':r.vTD<=6?'warn':'bad';
+ const mOk=!Number.isFinite(r.margin)?'bad':r.margin>=0.2?'ok':r.margin>=0?'warn':'bad';
+ const errs=pinCheck().filter(e=>!e.startsWith('참고'));
+ const k=[
+  ['낙하산 지름',r.noAtm?'불가':fx(r.D*100,0)+' cm',r.noAtm?'대기 없음 — 역추진 필요':`면적 ${fx(r.A,3)} m² · 원단 ${fx(r.chuteG,0)} g`,r.noAtm?'bad':''],
+  ['착지 속도',fx(r.vTD,2)+' m/s',`목표 ${S.vT} m/s · 총 ${fx(r.mG,0)} g`,vOk],
+  ['접지 전 다리 잠금 여유',Number.isFinite(r.margin)?fx(r.margin,2)+' s':'전개 안 됨',Number.isFinite(r.tDep)?`${r.depWhy} 트리거 ${fx(r.tDep,2)} s → 잠금 ${fx(r.tLock,2)} s`:'트리거가 접지 전에 걸리지 않음',mOk],
+  ['전원·배선',errs.length?'핀 충돌':r.pvLevel==='ok'?'정상':r.pvLevel==='warn'?'주의':'위험',errs.length?errs[0]:`쉴드 5 V 피크 ${fx(r.shieldPk,2)} A`,errs.length?'bad':r.pvLevel]];
+ $('kpis').innerHTML=k.map(([l,v,s,c])=>`<div class="kpi ${c}"><div class="l">${l}</div><div class="v num">${esc(v)}</div><div class="s">${esc(s)}</div></div>`).join('');
+}
+function drawTL(){
+ const s=$('tl'),W=s.clientWidth,H=s.clientHeight;if(!W)return;
+ const r=R,pl=46,pr=14,pt=16,pb=34,iw=W-pl-pr,ih=H-pt-pb;
+ const tMax=Math.max(r.tTD*1.04,0.5),hMax=S.dropH;
+ const X=t=>pl+t/tMax*iw,Y=h=>pt+ih-h/hMax*ih;
+ const narrow=W<520;
+ let g='';
+ const step=hMax>30?10:hMax>12?5:hMax>5?2:1;
+ for(let h=0;h<=hMax+1e-6;h+=step)g+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(h)}" y2="${Y(h)}" stroke="var(--line)"/><text x="${pl-6}" y="${Y(h)+4}" text-anchor="end" font-size="12" fill="var(--ink2)">${h}</text>`;
+ const ts=tMax>20?5:tMax>8?2:tMax>3?1:0.5;
+ if(!narrow)for(let t=0;t<=tMax;t+=ts)g+=`<text x="${X(t)}" y="${H-pb+16}" text-anchor="middle" font-size="12" fill="var(--ink2)">${+t.toFixed(1)}s</text>`;
+ g+=`<text x="8" y="${pt+4}" font-size="12" fill="var(--ink2)">m</text>`;
+ // 센서 범위 띠
+ const sm=Math.min(S.maxCm/100,hMax);
+ g+=`<rect x="${pl}" y="${Y(sm)}" width="${iw}" height="${Y(0)-Y(sm)}" fill="var(--cob2)" opacity=".07"/>`;
+ g+=`<text x="${W-pr-4}" y="${Y(sm)-4}" text-anchor="end" font-size="12" fill="var(--cob2)">초음파 유효 ${S.maxCm} cm</text>`;
+ const ad=Math.min(S.altDep/100,hMax);
+ g+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(ad)}" y2="${Y(ad)}" stroke="var(--gold)" stroke-dasharray="5 4"/>`;
+ // 잠금 구간
+ if(Number.isFinite(r.tDep)){
+  const c=r.margin>=0.2?'var(--ok)':r.margin>=0?'var(--warn)':'var(--bad)';
+  g+=`<rect x="${X(r.tDep)}" y="${pt}" width="${Math.max(2,X(Math.min(r.tLock,tMax))-X(r.tDep))}" height="${ih}" fill="${c}" opacity=".16"/>`;
+ }
+ const d=r.pts.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join('');
+ g+=`<path d="${d}" fill="none" stroke="var(--cob2)" stroke-width="2.5"/>`;
+ const ev=[['투하',0],['낙하산',S.tOpen],['전개',r.tDep],['잠금',r.tLock],['접지',r.tTD]].filter(e=>Number.isFinite(e[1])&&e[1]<=tMax);
+ let lastX=-99,row=0;
+ ev.forEach(([n,t])=>{const x=X(t);row=x-lastX<52?row+1:0;lastX=x;
+  g+=`<line x1="${x}" x2="${x}" y1="${pt}" y2="${H-pb}" stroke="var(--ink2)" stroke-dasharray="2 3"/>`;
+  g+=`<text x="${Math.min(Math.max(x,pl+16),W-pr-16)}" y="${pt+12+row*14}" text-anchor="middle" font-size="12" font-weight="600" fill="var(--ink)" paint-order="stroke" stroke="var(--bg3)" stroke-width="3">${n}</text>`});
+ s.innerHTML=g;
+ $('tlCap').textContent=`투하 ${S.dropH} m · 낙하산은 ${S.tOpen} s 에 펴지기 시작해 0.5 s 에 걸쳐 부푼다고 가정 · 점선(금색) = 고도 전개 기준 ${S.altDep} cm · 색 띠 = 다리가 움직이는 구간 (${fx(R.tMove,2)} s)`;
+}
+const tlRO=new ResizeObserver(drawTL);tlRO.observe($('tlFig'));
+
+function renderMass(){
+ $('massTbl').innerHTML=`<thead><tr><th>부품</th><th class="n">개수</th><th class="n">개당 g</th><th class="n">합계</th><th></th></tr></thead><tbody>${S.parts.map((p,i)=>`<tr><td><input data-pi="${i}" data-pk="0" value="${esc(p[0])}"></td><td class="n" style="width:70px"><input type="number" data-pi="${i}" data-pk="1" value="${p[1]}" min="0"></td><td class="n" style="width:86px"><input type="number" step="0.1" data-pi="${i}" data-pk="2" value="${p[2]}" min="0"></td><td class="n">${fx(p[1]*p[2],0)}</td><td><button class="sm" data-del="${i}" aria-label="삭제">×</button></td></tr>`).join('')}<tr><td>낙하산 (원단+현수선, 자동)</td><td></td><td></td><td class="n">${fx(R.chuteG,0)}</td><td></td></tr></tbody>`;
+}
+function renderMassOut(){
+ $('massBig').textContent=fx(R.mG,0)+' g';
+ const rows=S.parts.map(p=>[p[0],p[1]*p[2]]).concat([['낙하산',R.chuteG]]).sort((a,b)=>b[1]-a[1]);
+ const mx=Math.max(...rows.map(r=>r[1]),1);
+ $('massBars').innerHTML=rows.map(([n,g])=>`<div class="br"><span>${esc(n)}</span><div class="tr"><div class="fl" style="width:${g/mx*100}%;background:var(--cob2)"></div></div><span class="vv">${fx(g,0)} g</span></div>`).join('')+(S.camOn?'':'<p class="small">ESP32-CAM 을 끄면 그 질량은 빠집니다.</p>');
+}
+document.addEventListener('input',e=>{const t=e.target;if(t.dataset.pi==null)return;const i=+t.dataset.pi,k=+t.dataset.pk;S.parts[i][k]=k?(parseFloat(t.value)||0):t.value;save();update(true)});
+document.addEventListener('click',e=>{const t=e.target;
+ if(t.dataset.del!=null){S.parts.splice(+t.dataset.del,1);save();update()}
+ if(t.id==='addPart'){S.parts.push(['새 부품',1,5]);save();update()}
+ if(t.id==='resetParts'){S.parts=clone(PARTS0);save();update()}
+ if(t.dataset.copy)copy(t.dataset.copy);
+});
+
+function renderChute(){
+ const r=R;
+ if(r.noAtm){$('oChute').innerHTML=`<div class="msg bad">대기가 없어 낙하산이 작동하지 않습니다. 달 착륙선은 역추진 로켓으로 속도를 줄이고, 다리는 충격만 흡수합니다. 타임라인은 자유낙하로 계산됩니다.</div>`;return}
+ const lineOk=r.perLine<r.lineCap;
+ $('oChute').innerHTML=`<div class="card"><div class="small">캐노피 지름 (안전계수 ${S.sf} 적용)</div><div class="big num">${fx(r.D*100,0)} cm</div>
+ <div class="kv" style="margin-top:12px">
+  <div><span>펼침 면적</span><b>${fx(r.A,3)} m²</b></div><div><span>실제 종단속도</span><b>${fx(r.vt,2)} m/s</b></div>
+  <div><span>벤트 구멍 지름</span><b>${S.vent?fx(r.Dv*100,1)+' cm':'없음'}</b></div><div><span>현수선 길이</span><b>${fx(r.lineL*100,0)} cm</b></div>
+  <div><span>고어(조각) ${S.nl}장 밑변</span><b>${fx(r.goreW*100,1)} cm</b></div><div><span>고어 높이</span><b>${fx(r.goreH*100,1)} cm</b></div>
+  <div><span>원단+선 질량</span><b>${fx(r.chuteG,0)} g</b></div><div><span>공기 밀도</span><b>${fx(r.rho,3)}</b></div>
+  <div><span>개산 충격력</span><b>${fx(r.shock,1)} N</b></div><div><span>선 1가닥 하중</span><b>${fx(r.perLine,2)} kgf</b></div>
+  <div><span>바람 표류</span><b>${fx(S.wind*r.tTD,1)} m</b></div><div><span>하강 시간</span><b>${fx(r.tTD,1)} s</b></div></div>
+ <div class="msg ${lineOk?'ok':'bad'}">${lineOk?`현수선 강도 충분 (허용 ${fx(r.lineCap,1)} kgf/가닥, 70 % 사용률 기준)`:'현수선이 끊어질 수 있습니다 — 더 강한 재료나 가닥 수를 늘리세요.'}</div>
+ <p class="small">평면 원형 캐노피는 ${S.nl}장의 이등변삼각형 고어를 이어 만들면 됩니다 (밑변 ${fx(r.goreW*100,1)} cm, 높이 ${fx(r.goreH*100,1)} cm, 시접 1~2 cm 추가). 바람 ${S.wind} m/s 에서 착지점은 투하 지점에서 약 ${fx(S.wind*r.tTD,1)} m 밀립니다.</p></div>`;
+}
+function renderPower(){
+ const r=R,sv=SERVOS[S.servo],mx=Math.max(r.shieldPk,r.regLim,r.servoPk)*1.1;
+ const bar=(n,a,c)=>`<div class="br"><span>${n}</span><div class="tr"><div class="fl" style="width:${Math.min(100,a/mx*100)}%;background:${c}"></div></div><span class="vv">${fx(a,2)} A</span></div>`;
+ $('oPower').innerHTML=`<div class="card"><h3 style="margin-top:0">피크 전류 추정 (다리 전개 순간)</h3><div class="bars">
+  ${bar('서보 4개',r.servoPk,'var(--gold)')}${bar('ESP32-CAM',r.camPk,'var(--cob2)')}${bar('쉴드 5V 합계',r.shieldPk,r.pvLevel==='bad'?'var(--bad)':r.pvLevel==='warn'?'var(--warn)':'var(--ok)')}${bar('레귤레이터 한계',r.regLim,'var(--ink2)')}</div>
+  <p class="small">${sv.n}: 동작 ${sv.run} A · 기동 ${sv.start} A · 정지(스톨) ${sv.stall} A. 시차 ${S.stagger} ms 이면 동시에 움직이는 서보 ${r.conc}개, 그중 기동 순간이 겹치는 서보 ${r.ov}개. 시차를 이동 시간(${S.move} ms) 이상으로 두면 한 번에 하나씩 움직입니다.</p>
+  ${r.pv.map(([c,t])=>`<div class="msg ${c}">${esc(t)}</div>`).join('')}
+  <div class="kv"><div><span>대기 평균 전류</span><b>${fx(r.batA*1000,0)} mA</b></div><div><span>예상 대기 시간</span><b>${fx(r.runH,1)} h</b></div><div><span>레귤레이터 발열</span><b>${fx(r.heat,2)} W</b></div></div></div>
+  <div class="card"><h3 style="margin-top:0">서보를 꽂기 전 확인 3가지</h3><ol class="chk">
+  <li>배터리만 배럴잭에 꽂고 쉴드 서보 헤더의 <b>V–G</b> 전압을 잰다. 5.0~6.0 V 면 통과, 7 V 이상이면 V 줄이 배터리 직결이므로 점퍼를 바꾼다.</li>
+  <li>쉴드 서보 헤더 V–G 에 <b>470~1000 µF / 10 V 이상</b> 전해 커패시터를 (+)(−) 방향 맞춰 꽂는다. 서보 4개 기동 전류를 받쳐 준다.</li>
+  <li>ESP32-CAM 은 5 V 핀으로 받는다 (3.3 V 핀 아님). 전개 + 스트리밍을 같이 할 때 카메라가 재부팅되면 카메라 전원을 별도 5 V 벅으로 분리한다.</li></ol></div>`;
+}
+function renderWire(){
+ const err=pinCheck(),sw=S.mode==='switch';
+ const rows=[[`서보 LEG1~4`,`${S.p1} · ${S.p2} · ${S.p3} · ${S.p4} 헤더 (S 신호 / V / G)`,'서보 갈색=G, 빨강=V, 주황=S'],
+  ['HC-SR04 VCC/GND','쉴드 5V / G','로직 5 V'],['HC-SR04 TRIG',S.trig,''],['HC-SR04 ECHO',S.echo,'5 V 출력 — Nano 는 그대로 OK'],
+  ['상태 LED',S.led+(S.led==='D13'?' (기판 LED)':' → 1 kΩ → LED → G'),''],
+  ...(sw?[['분리 스위치 SW2',`${S.rel} ↔ G`,'마이크로스위치 NO, 투하 고리가 누름']]:[]),
+  ['ESP32-CAM 5V / GND',S.camPwr==='shield'?'쉴드 5V / G':'별도 벅 5 V / 공통 G','점퍼선은 짧게, 카메라 옆 470 µF 권장'],
+  ['Nano D1 (TX) → ESP32 GPIO3 (U0R)','D1 → 10 kΩ → 접점 → 20 kΩ → G, 접점 → GPIO3','5 V → 3.3 V 분압 · 업로드 때 분리'],
+  ...(S.useVbat?[['배터리 전압',`+7.4 V → 20 kΩ → ${S.vbatPin} → 10 kΩ → G`,'만충 8.4 V → 2.8 V']]:[]),
+  ...(S.useVs?[['서보 레일 전압',`서보 V → 10 kΩ → ${S.vsPin} → 10 kΩ → G`,'']]:[]),
+  ['배터리','2S 7.4 V → 스위치 → 쉴드 배럴잭 (센터 +)','잭 극성 꼭 확인'],
+  ...(S.sPwr==='ubec'?[['UBEC','배터리 → UBEC 입력, 출력 → 쉴드 서보 전원 단자','UBEC G = 쉴드 G']]:[])];
+ $('wireTbl').innerHTML=(err.length?err.map(e=>`<div class="msg ${e.startsWith('참고')?'info':'bad'}">${esc(e)}</div>`).join(''):'')+`<h3 style="margin-top:0">결선표</h3><table class="stack"><thead><tr><th>연결</th><th>어디로</th><th>메모</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join('')}</tbody></table>`;
+ // 그림
+ const box=(x,y,w,h,t,sub,c)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="var(--bg)" stroke="${c||'var(--ink2)'}" stroke-width="1.5"/><text x="${x+w/2}" y="${y+20}" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)">${t}</text>${sub?`<text x="${x+w/2}" y="${y+37}" text-anchor="middle" font-size="12" fill="var(--ink2)">${sub}</text>`:''}`;
+ const ln=(x1,y1,x2,y2,c,lab)=>`<path d="M${x1} ${y1} H${(x1+x2)/2} V${y2} H${x2}" fill="none" stroke="${c}" stroke-width="2"/>${lab?`<text x="${(x1+x2)/2+4}" y="${(y1+y2)/2-3}" font-size="11" fill="${c}" paint-order="stroke" stroke="var(--bg)" stroke-width="3">${lab}</text>`:''}`;
+ let g=`<svg viewBox="0 0 760 470" role="img" aria-label="착륙선 배선도">`;
+ g+=box(20,40,150,56,'2S 7.4 V','리튬이온 → 배럴잭','var(--bad)');
+ g+=box(260,110,220,190,'Nano + 서보쉴드','','var(--cob2)');
+ const plist=[[S.p1,'LEG1'],[S.p2,'LEG2'],[S.p3,'LEG3'],[S.p4,'LEG4'],[S.trig,'TRIG'],[S.echo,'ECHO'],[S.led,'LED']].concat(sw?[[S.rel,'SW2']]:[]);
+ plist.forEach(([p,n],i)=>{g+=`<text x="${i<4?470:272}" y="${150+(i<4?i:i-4)*22}" text-anchor="${i<4?'end':'start'}" font-size="12" fill="var(--ink)">${i<4?n+' ':''}${p}${i<4?'':' '+n}</text>`});
+ g+=`<text x="272" y="${150+4*22+22}" font-size="12" fill="var(--ink)">D1 TX → CAM</text>`;
+ g+=ln(170,68,260,130,'var(--bad)','7.4 V');
+ if(S.sPwr==='ubec'){g+=box(20,130,150,48,'UBEC','5~6 V 서보 전원','var(--gold)');g+=ln(95,96,95,130,'var(--bad)','');g+=ln(170,154,260,170,'var(--gold)','5.5 V')}
+ [0,1,2,3].forEach(i=>{const y=30+i*62;g+=box(600,y,140,48,'MG90S '+(i+1),[S.p1,S.p2,S.p3,S.p4][i]+' S/V/G','var(--gold)');g+=ln(480,140+i*22,600,y+24,'var(--gold)','')});
+ g+=box(260,360,140,70,'HC-SR04','하향 · 5V',null);g+=ln(330,300,330,360,'var(--ink2)',S.trig+'/'+S.echo);
+ if(S.camOn){g+=box(560,330,180,70,'ESP32-CAM','5V · GPIO3(U0R)','var(--cob2)');
+  g+=`<rect x="445" y="352" width="70" height="26" rx="4" fill="var(--bg2)" stroke="var(--ink2)"/><text x="480" y="369" text-anchor="middle" font-size="11" fill="var(--ink)">10k/20k</text>`;
+  g+=ln(480,300,445,365,'var(--cob2)','TX');g+=ln(515,365,560,365,'var(--cob2)','3.3V');
+  g+=ln(480,280,560,385,'var(--ink2)','');}
+ if(sw)g+=box(20,360,150,56,'분리 스위치','SW2 → '+S.rel,null)+ln(170,388,260,270,'var(--ink2)','');
+ if(S.useVbat)g+=`<text x="272" y="290" font-size="12" fill="var(--ink2)">${S.vbatPin} ← VBAT 분압</text>`;
+ g+=`<text x="20" y="460" font-size="12" fill="var(--ink2)">모든 GND 는 쉴드 G 한 점으로 모은다 (공통 접지)</text></svg>`;
+ $('wireSvg').innerHTML=g;
+}
+function drawLeg(){
+ const s=$('legSvg'),W=s.clientWidth,H=s.clientHeight;if(!W)return;
+ const cx=W*0.38,cy=H*0.42,L=Math.min(W*0.45,H*0.5);
+ const at=a=>{const rad=(a-S.cal)*Math.PI/180;return [cx+L*Math.cos(rad),cy+L*Math.sin(rad)]};
+ const leg=(a,c,w,n)=>{const [x,y]=at(a);return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/><text x="${x+(x>cx?6:-6)}" y="${y+(y>cy?14:-6)}" text-anchor="${x>cx?'start':'end'}" font-size="12" fill="${c}">${n}</text>`};
+ let g=`<rect x="${cx-W*0.3}" y="${cy-34}" width="${W*0.3}" height="58" rx="6" fill="var(--gold)" opacity=".85"/><text x="${cx-W*0.15}" y="${cy}" text-anchor="middle" font-size="13" font-weight="700" fill="#1b1400">본체</text>`;
+ g+=`<line x1="0" x2="${W}" y1="${H-14}" y2="${H-14}" stroke="var(--ink2)" stroke-dasharray="4 4"/>`;
+ g+=leg(S.cal,'var(--ink2)',2,`보정 ${S.cal}° (수평)`)+leg(S.stow,'var(--cob2)',5,`접힘 ${S.stow}°`)+leg(S.deploy,'var(--ok)',5,`전개 ${S.deploy}°`);
+ g+=`<circle cx="${cx}" cy="${cy}" r="6" fill="var(--ink)"/>`;
+ s.innerHTML=g;
+}
+const legRO=new ResizeObserver(drawLeg);legRO.observe($('legSvg').parentElement);
+function renderFlight(){
+ const r=R,span=Math.abs(S.deploy-S.stow),minMs=span/60*100*1.2,m=[];
+ if(S.move<minMs)m.push(['warn',`이동 시간 ${S.move} ms 는 ${span}° 를 돌기에 짧습니다. 서보가 명령을 못 따라가 전류가 커집니다 → ${Math.ceil(minMs/10)*10} ms 이상.`]);
+ if(S.deploy>175||S.stow<5)m.push(['warn','0°·180° 끝단 근처는 기어가 끝에 닿아 웅웅거리며 떨립니다. 5~175° 안에서 쓰세요.']);
+ if(S.mode==='switch'&&S.predep/1000<S.tOpen)m.push(['warn','전개 타이머가 낙하산이 펴지기 전입니다. 다리가 일찍 펴지면 낙하산 줄과 엉킬 수 있습니다.']);
+ if(r.altRec>S.maxCm*0.9)m.push(['warn',`하강 ${fx(r.vt,2)} m/s 에서는 고도 전개에 약 ${r.altRec} cm 가 필요한데 초음파 한계(${S.maxCm} cm)를 넘습니다. 분리스위치 + 타이머 모드를 쓰거나, 낙하산을 키우거나, 다리 이동 시간을 줄이세요.`]);
+ if(S.mode==='sonar')m.push(['info','초음파만 모드 : ARM 후 기체가 높이 들려(무반향 또는 기준+40 cm) '+S.highCf+'회 확인된 뒤부터 전개를 감시합니다. 센서가 고장 나면 전개 FAILSAFE 가 없으니 분리스위치 모드가 더 안전합니다.']);
+ if(Number.isFinite(r.margin))m.push([r.margin>=0.2?'ok':r.margin>=0?'warn':'bad',`시뮬레이션: ${r.depWhy} 트리거로 ${fx(r.tDep,2)} s 에 전개 → ${fx(r.tLock,2)} s 잠금 → ${fx(r.tTD,2)} s 접지 (여유 ${fx(r.margin,2)} s)`]);
+ else m.push(['bad','시뮬레이션에서 접지 전에 전개 트리거가 걸리지 않습니다.']);
+ $('oFlight').innerHTML=m.map(([c,t])=>`<div class="msg ${c}">${esc(t)}</div>`).join('');
+ const rt=$('recTxt');if(rt)rt.textContent=`권장 : 고도 ${Math.min(r.altRec,S.maxCm)} cm${S.mode==='switch'?` · 타이머 ${r.predepRec} ms`:''}`;
+ drawLeg();
+}
+function applyRec(){S.altDep=Math.min(R.altRec,S.maxCm);if(S.mode==='switch')S.predep=R.predepRec;save();buildForms();update()}
+function renderCode(){
+ const nc=nanoCode();$('nanoCode').textContent=nc;
+ $('nanoInfo').textContent=` · ${nc.split('\n').length}줄`;
+ const w=pinCheck().filter(e=>!e.startsWith('참고')).map(e=>['bad',e]);
+ if(S.sPwr==='direct')w.push(['bad','전원 탭: 서보 V 줄이 배터리 직결입니다. 이 상태로 서보를 꽂지 마세요.']);
+ if(R.pvLevel==='bad'&&S.sPwr!=='direct')w.push(['warn','전원 탭: 쉴드 5 V 가 다리 전개 순간 부족할 수 있습니다. 코드는 그대로 쓸 수 있지만 리셋되면 전원을 분리하세요.']);
+ if(Number.isFinite(R.margin)&&R.margin<0)w.push(['warn','비행 탭: 다리가 접지 전에 다 펴지지 않는 설정입니다.']);
+ if(!w.length)w.push(['ok','설정 검사 통과 — 복사해서 업로드하세요. 업로드 전 ESP32-CAM 링크선(D1)을 뽑는 것을 잊지 마세요.']);
+ $('nanoWarn').innerHTML=w.map(([c,t])=>`<div class="msg ${c}">${esc(t)}</div>`).join('');
+ const c=camCalc();
+ if(!S.camOn){$('oCam').innerHTML='<div class="msg info">ESP32-CAM 사용이 꺼져 있습니다. Nano 는 그대로 텔레메트리를 TX 로 보내므로 나중에 카메라를 붙여도 됩니다.</div>';$('camCode').textContent='// ESP32-CAM 사용 안 함';$('camInfo').textContent='';return}
+ const cw=[];
+ if(String(S.pass).length<8)cw.push(['bad','Wi-Fi 비밀번호는 8자 이상이어야 AP 가 켜집니다.']);
+ if(/[^\x20-\x7e]/.test(S.ssid+S.pass))cw.push(['warn','SSID·비밀번호는 영문·숫자를 권장합니다.']);
+ cw.push([c.mb>3.2?'bad':c.mb>2.6?'warn':'ok',`PSRAM 링버퍼 ${c.n}칸 × ${c.kb} KB ≈ ${fx(c.mb,2)} MB / 4 MB (프리롤 ${c.frames}프레임)`]);
+ cw.push([c.mbps>1.2?'warn':'ok',`SD 기록 속도 약 ${fx(c.mbps,2)} MB/s (1-bit 모드 안정 한계 약 1 MB/s)`]);
+ if(S.lampOn&&S.camPwr==='shield')cw.push(['warn','착륙등 +200 mA 가 쉴드 5 V 에 더해집니다. 전원 탭 판정을 확인하세요.']);
+ cw.push(S.gcsOn?['ok','GNC 관제소 포함 — 업로드 후 Wi-Fi 접속, http://192.168.4.1 을 열면 SRC LANDER PROJECT 오프닝 다음 관제소가 열립니다. 간단 화면은 /basic.']:['info','관제소를 빼면 192.168.4.1 은 간단 화면입니다.']);
+ cw.push(['info',S.mode==='sonar'?'초음파 모드라 ARM 순간부터 기록합니다 (투하 시각을 알 수 없어서).':'REL(투하) 순간, 그 전 프리롤부터 기록합니다.']);
+ $('oCam').innerHTML=cw.map(([c,t])=>`<div class="msg ${c}">${esc(t)}</div>`).join('')+`<div class="card small">업로드 : ESP32-CAM-MB 보드(또는 FTDI 3.3 V + IO0–GND 점퍼)로 연결 → 보드 AI Thinker ESP32-CAM → 업로드 → 리셋. 접속 : 휴대폰 Wi-Fi <b>${esc(S.ssid)}</b> → http://192.168.4.1</div>`;
+ const cc=camCode();$('camCode').textContent=cc;$('camInfo').textContent=` · ${cc.split('\n').length}줄`;
+}
+function renderCheck(){
+ const sw=S.mode==='switch';
+ $('checkList').innerHTML=`<h3 style="margin-top:0">처음 한 번</h3><ol class="chk">
+ <li>서보·카메라를 빼고 배터리만 연결 → 쉴드 V–G 전압 측정 (5.0~6.0 V).</li>
+ <li>Nano 를 USB 로 연결 → ⑥ 코드 복사 → Arduino IDE 붙여넣기 → 업로드. <b>D1 링크선은 뽑은 상태</b>.</li>
+ <li>시리얼 모니터 115200, 줄 끝 "새 줄" → 부팅 메시지와 <code>$T,</code> 텔레메트리 확인.</li>
+ <li>서보를 꽂고 혼은 끼우지 않은 채 <code>c</code> → 네 서보가 ${S.cal}° 로 감 → 다리가 <b>수평 바깥</b>이 되게 혼을 끼움.</li>
+ <li><code>s</code> 접기 → 다리가 위로 가야 함. 아래로 가면 ⑤ 에서 그 다리 「반대 방향」 체크 후 다시 업로드.</li>
+ <li><code>d</code> 전개 → 정지면에 막 닿는지 확인. <code>c</code> → <code>1</code>~<code>4</code> 와 <code>+</code>/<code>-</code> 로 조정 → <code>p</code> 로 나온 TRIM 을 ⑤ 의 TRIM 칸에 입력 → 재업로드.</li>
+ <li><code>t</code> 자가진단 → "전원 정상" 확인. SAG 가 400 mV 를 넘으면 커패시터·전원 분리.</li>
+ ${S.camOn?`<li>ESP32-CAM 에 ⑦ 코드 업로드 (microSD FAT32 32 GB 이하 삽입) → Wi-Fi <b>${esc(S.ssid)}</b> 접속 → 192.168.4.1 ${S.gcsOn?'— SRC LANDER PROJECT 오프닝 뒤 GNC 관제소가 열림. 착륙 패드를 화면에서 눌러 색을 잡고 중앙 오차 표시 확인':'화면 확인'}.</li><li>전원을 끄고 D1 링크선(분압 접점 3.3 V 확인)을 GPIO3 에 연결 → 웹 상태줄 고도가 0.1 s 마다 바뀌는지 확인.</li>`:''}</ol>
+ <h3>시험 순서</h3><ol class="chk">
+ <li>벤치 : <code>s</code>/<code>d</code> 20회 반복 — 떨림·리셋 없음.</li>
+ <li>${sw?`손 투하 : SW2 를 ${S.armHold/1000} s 눌러 ARM(다리 접힘) → 손을 떼면 REL → ${S.predep/1000} s 뒤 전개`:`손 시험 : 부팅 ${S.autoArm} s 뒤 ARM(다리 접힘) → 기체를 ${(S.altDep+60)/100} m 이상 들어 올림(HIGH) → 천천히 내리면 ${S.altDep} cm 에서 전개`} → 바닥에 내려놓으면 TD → SAFE.</li>
+ <li>낮은 투하 2~3 m (낙하산 없이 매트 위) — 다리가 접지 전에 다 펴지는지 영상으로 확인.</li>
+ <li>본 투하 ${S.dropH} m, 낙하산 Ø${fx(R.D*100,0)} cm — 예상 착지 ${fx(R.vTD,2)} m/s.</li></ol>
+ <div class="msg warn">투하 높이·장소는 안전 관리 기준을 따르고, 드론 투하 시 비행 규정을 확인하세요. 리튬이온 배터리는 충전 중 자리를 비우지 마세요.</div>`;
+ $('cfgTxt').value=JSON.stringify(S);
+}
+
+// ═══════════════ 복사 ═══════════════
+function copy(which){
+ const el=$(which==='nano'?'nanoCode':'camCode'),ok=$(which+'Ok'),txt=el.textContent;
+ const done=m=>{ok.textContent=m;setTimeout(()=>ok.textContent='',3000)};
+ const fallback=()=>{try{const rg=document.createRange();rg.selectNodeContents(el);const sl=getSelection();sl.removeAllRanges();sl.addRange(rg);done(document.execCommand('copy')?'복사됨 ✓':'선택됨 — 길게 눌러 복사')}catch(e){done('코드를 길게 눌러 전체 선택 후 복사')}};
+ if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(()=>done('복사됨 ✓'),fallback);else fallback();
+}
+$('gcsCopy').onclick=()=>{const t=gcsHtml(),ok=$('camOk');const d=m=>{ok.textContent=m;setTimeout(()=>ok.textContent='',3000)};
+ (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>d('관제소 HTML 복사됨 — 메모장에 붙여 gcs.html 로 저장'),()=>d('복사 실패'))};
+$('cfgCopy').onclick=()=>{const t=$('cfgTxt');t.select();const m=$('cfgMsg');(navigator.clipboard?navigator.clipboard.writeText(t.value):Promise.reject()).then(()=>m.textContent='복사됨',()=>{try{document.execCommand('copy');m.textContent='복사됨'}catch(e){m.textContent='직접 복사하세요'}})};
+$('cfgApply').onclick=()=>{try{const o=JSON.parse($('cfgTxt').value);S=Object.assign(clone(DEF),o);save();buildForms();update();$('cfgMsg').textContent='적용됨'}catch(e){$('cfgMsg').textContent='설정 문자열이 올바르지 않습니다'}};
+$('cfgReset').onclick=()=>{S=clone(DEF);save();buildForms();update();$('cfgMsg').textContent='기본값으로 되돌림'};
+const PRESETS=[['교실 손 시험 (3 m)',{dropH:3,tOpen:0.6,mode:'switch',predep:1200,altDep:120}],['드론 투하 15 m',{dropH:15,tOpen:1.2,mode:'switch',predep:1800,altDep:150,vT:4}],['스위치 없이 초음파만',{mode:'sonar',autoArm:15,altDep:160,dropH:5,vT:3,stagger:80}],['화성 환경 비교 (학습)',{env:'mars',vT:6,dropH:30}]];
+$('presets').innerHTML=PRESETS.map((p,i)=>`<button class="sm" data-pre="${i}">${p[0]}</button>`).join('');
+$('presets').onclick=e=>{const i=e.target.dataset.pre;if(i==null)return;Object.assign(S,PRESETS[i][1]);save();buildForms();update()};
+
+function update(skipMassTbl){
+ calc();kpis();drawTL();if(!skipMassTbl)renderMass();renderMassOut();renderChute();renderPower();renderWire();renderFlight();renderCode();renderCheck();
+}
+buildForms();update();route();
+}
+</script>
+</body>
+</html>
